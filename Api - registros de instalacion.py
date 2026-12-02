@@ -568,7 +568,8 @@ def render_grafico_barras_calendario(
     """
     Renderiza todos los días de instalaciones disponibles en df_fuente
     (respetando el selector de fechas o filtros previos), con barras esbeltas
-    redondeadas, líneas punteadas horizontales y tooltip con fecha y día en español.
+    redondeadas, líneas punteadas horizontales, etiquetas del eje X espaciadas
+    automáticamente para evitar encimamientos y tooltip con fecha y día en español.
     """
     meses_cortos_es = {
         1: "ene", 2: "feb", 3: "mar", 4: "abr",
@@ -622,13 +623,36 @@ def render_grafico_barras_calendario(
         df_cal["val_num"].astype(int),
         df_cal["val_num"].round(2),
     )
-    df_cal["etiqueta_x"] = [
-        f"{d.day:02d}-{meses_cortos_es[d.month]}/{str(d.year)[-2:]}" for d in df_cal["fecha_d"]
-    ]
+
+    incluir_anio = any(d.year != df_cal["fecha_d"].iloc[-1].year for d in df_cal["fecha_d"])
+    if incluir_anio:
+        df_cal["etiqueta_x"] = [
+            f"{d.day:02d} {meses_cortos_es[d.month]} {str(d.year)[-2:]}" for d in df_cal["fecha_d"]
+        ]
+    else:
+        df_cal["etiqueta_x"] = [
+            f"{d.day:02d} {meses_cortos_es[d.month]}" for d in df_cal["fecha_d"]
+        ]
+
     df_cal["fecha_larga"] = [
         f"{d.day:02d}-{meses_cortos_es[d.month]}-{d.year} ({dias_es[d.weekday()]})"
         for d in df_cal["fecha_d"]
     ]
+
+    n_dias = len(df_cal)
+    max_etiquetas_visibles = 10
+    if n_dias <= max_etiquetas_visibles:
+        indices_ticks = list(range(n_dias))
+    else:
+        paso = max(1, math.ceil(n_dias / max_etiquetas_visibles))
+        indices_ticks = list(range(0, n_dias, paso))
+        if (n_dias - 1) - indices_ticks[-1] >= max(1, paso // 2):
+            indices_ticks.append(n_dias - 1)
+
+    tick_vals = [df_cal["etiqueta_x"].iloc[i] for i in indices_ticks]
+    tick_text = [df_cal["etiqueta_x"].iloc[i] for i in indices_ticks]
+    angulo_x = -30 if n_dias > 18 else 0
+    margen_inferior = 34 if angulo_x != 0 else 24
 
     max_val = float(df_cal["val_num"].max()) if not df_cal.empty else 0.0
     y_top = max(max_val * 1.15, 10.0) if max_val > 0 else 10.0
@@ -637,7 +661,7 @@ def render_grafico_barras_calendario(
         go.Bar(
             x=df_cal["etiqueta_x"],
             y=df_cal["val_num"],
-            width=0.38 if len(df_cal) <= 45 else None,
+            width=0.38 if n_dias <= 45 else None,
             marker=dict(
                 color=color_barra,
                 cornerradius=3,
@@ -657,7 +681,7 @@ def render_grafico_barras_calendario(
 
     aplicar_estilo_plotly(
         fig,
-        margin=dict(t=10, b=24, l=34, r=10),
+        margin=dict(t=10, b=margen_inferior, l=34, r=12),
         height=height,
         xaxis_title=None,
         yaxis_title=None,
@@ -669,11 +693,15 @@ def render_grafico_barras_calendario(
             align="left",
         ),
         xaxis=dict(
+            type="category",
+            tickmode="array",
+            tickvals=tick_vals,
+            ticktext=tick_text,
             showgrid=False,
             showline=True,
             linecolor=THEME["plotly_grid"],
             tickfont=dict(size=9.5, color=THEME["text_muted"]),
-            tickangle=0,
+            tickangle=angulo_x,
         ),
         yaxis=dict(
             range=[0, y_top],
@@ -691,7 +719,7 @@ def render_grafico_barras_calendario(
     st.plotly_chart(
         fig,
         use_container_width=True,
-        key=f"{key_prefix}_diaria_{len(df_cal)}_{THEME['modo']}",
+        key=f"{key_prefix}_diaria_{n_dias}_{THEME['modo']}",
     )
 
 
