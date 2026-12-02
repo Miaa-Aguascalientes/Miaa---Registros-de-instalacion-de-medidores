@@ -1774,21 +1774,32 @@ with tab_principal:
                         if c in gdf_poligonos_mr.columns
                     ]
                     aliases_mr = [f"{c}:" for c in cols_tooltip_mr]
+                    paleta_poligonos = [
+                        "#22c55e", "#3b82f6", "#f59e0b", "#ec4899", "#8b5cf6",
+                        "#06b6d4", "#ef4444", "#84cc16", "#f97316", "#14b8a6",
+                        "#a855f7", "#eab308", "#10b981", "#6366f1", "#f43f5e",
+                        "#0ea5e9", "#d946ef", "#eab308", "#16a34a", "#2563eb",
+                    ]
+                    gdf_mr_colores = gdf_poligonos_mr.copy()
+                    gdf_mr_colores["_color_pol"] = [
+                        paleta_poligonos[i % len(paleta_poligonos)]
+                        for i in range(len(gdf_mr_colores))
+                    ]
 
                     folium.GeoJson(
-                        gdf_poligonos_mr,
+                        gdf_mr_colores,
                         name="Polígonos Instalación MR",
-                        style_function=lambda x: {
-                            "fillColor": "#22c55e" if ES_OSCURO else "#16a34a",
+                        style_function=lambda feat: {
+                            "fillColor": feat["properties"].get("_color_pol", AZUL_TEXTO),
                             "color": THEME["pol_line"],
                             "weight": 1.6,
-                            "fillOpacity": 0.25,
+                            "fillOpacity": 0.35,
                         },
-                        highlight_function=lambda x: {
-                            "fillColor": THEME["pol_hi_fill"],
+                        highlight_function=lambda feat: {
+                            "fillColor": feat["properties"].get("_color_pol", THEME["pol_hi_fill"]),
                             "color": THEME["pol_hi_line"],
                             "weight": 2.5,
-                            "fillOpacity": 0.42,
+                            "fillOpacity": 0.55,
                         },
                         tooltip=folium.GeoJsonTooltip(
                             fields=cols_tooltip_mr,
