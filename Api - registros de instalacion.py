@@ -515,22 +515,12 @@ custom_style = f"""
         opacity: 1 !important;
     }}
 
-    /* Controles compactos de cabecera para instalaciones diarias */
     .periodo-header-title {{
         font-size: 13px;
         font-weight: 700;
         color: {THEME["text"]};
-        margin: 0;
+        margin: 0 0 4px 0;
         line-height: 1.25;
-    }}
-
-    .periodo-nav-label {{
-        font-size: 12px;
-        font-weight: 600;
-        color: {THEME["text_muted"]};
-        text-align: center;
-        white-space: nowrap;
-        padding: 4px 2px;
     }}
     </style>
 """
@@ -576,15 +566,10 @@ def render_grafico_barras_calendario(
     height=230,
 ):
     """
-    Renderiza el gráfico de instalaciones diarias con navegación de mes (< Mes Año >),
-    barras esbeltas redondeadas, líneas punteadas horizontales y tooltip con fecha y día
-    de la semana en español.
+    Renderiza todos los días de instalaciones disponibles en df_fuente
+    (respetando el selector de fechas o filtros previos), con barras esbeltas
+    redondeadas, líneas punteadas horizontales y tooltip con fecha y día en español.
     """
-    meses_es = {
-        1: "Enero", 2: "Febrero", 3: "Marzo", 4: "Abril",
-        5: "Mayo", 6: "Junio", 7: "Julio", 8: "Agosto",
-        9: "Septiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre",
-    }
     meses_cortos_es = {
         1: "ene", 2: "feb", 3: "mar", 4: "abr",
         5: "may", 6: "jun", 7: "jul", 8: "ago",
@@ -595,7 +580,7 @@ def render_grafico_barras_calendario(
         4: "Viernes", 5: "Sábado", 6: "Domingo",
     }
 
-    state_mes_key = f"{key_prefix}_mes_cursor"
+    st.markdown(f"<p class='periodo-header-title'>{titulo}</p>", unsafe_allow_html=True)
 
     dt_series = pd.Series(dtype="datetime64[ns]")
     val_series = pd.Series(dtype="float64")
@@ -610,76 +595,27 @@ def render_grafico_barras_calendario(
             else:
                 val_series = pd.Series(1.0, index=dt_series.index)
 
-    if not dt_series.empty:
-        fecha_max_ref = dt_series.max().date()
-    else:
-        fecha_max_ref = datetime.date.today()
-
-    if state_mes_key not in st.session_state:
-        st.session_state[state_mes_key] = (fecha_max_ref.year, fecha_max_ref.month)
-
-    anio_cur, mes_cur = st.session_state[state_mes_key]
-
-    def _paso_mes(delta):
-        y_act, m_act = st.session_state[state_mes_key]
-        nuevo_mes_dt = (datetime.date(y_act, m_act, 1) + pd.DateOffset(months=delta)).date()
-        st.session_state[state_mes_key] = (nuevo_mes_dt.year, nuevo_mes_dt.month)
-
-    c_titulo, c_nav = st.columns([2.1, 1.3])
-
-    with c_titulo:
-        st.markdown(f"<p class='periodo-header-title'>{titulo}</p>", unsafe_allow_html=True)
-
-    with c_nav:
-        n1, n2, n3 = st.columns([0.26, 1.1, 0.26])
-        with n1:
-            st.button(
-                "‹",
-                key=f"{key_prefix}_prev_m",
-                on_click=_paso_mes,
-                args=(-1,),
-                use_container_width=True,
-                help="Mes anterior",
-            )
-        with n2:
-            st.markdown(
-                f"<div class='periodo-nav-label'>{meses_es.get(mes_cur, '')} {anio_cur}</div>",
-                unsafe_allow_html=True,
-            )
-        with n3:
-            st.button(
-                "›",
-                key=f"{key_prefix}_next_m",
-                on_click=_paso_mes,
-                args=(1,),
-                use_container_width=True,
-                help="Mes siguiente",
-            )
-
     color_barra = "#2b6cb0" if not ES_OSCURO else "#38bdf8"
     hover_bg = "#ffffff" if not ES_OSCURO else "#0b1a29"
     hover_txt = "#0f172a" if not ES_OSCURO else "#f1f5f9"
     hover_borde = "#e2e8f0" if not ES_OSCURO else "#1e3a5f"
-
-    primer_dia = datetime.date(anio_cur, mes_cur, 1)
-    if mes_cur == 12:
-        ultimo_dia = datetime.date(anio_cur, 12, 31)
-    else:
-        ultimo_dia = datetime.date(anio_cur, mes_cur + 1, 1) - datetime.timedelta(days=1)
-
-    rango_dias = pd.date_range(start=primer_dia, end=ultimo_dia, freq="D")
-    df_cal = pd.DataFrame({"fecha_d": rango_dias.date})
 
     if not dt_series.empty:
         df_tmp_ag = pd.DataFrame({
             "fecha_d": dt_series.dt.date,
             "val_num": val_series.to_numpy(dtype=float),
         })
-        ag_dia = df_tmp_ag.groupby("fecha_d", as_index=False)["val_num"].sum()
-        df_cal = df_cal.merge(ag_dia, on="fecha_d", how="left")
-        df_cal["val_num"] = df_cal["val_num"].fillna(0.0)
+        df_cal = (
+            df_tmp_ag.groupby("fecha_d", as_index=False)["val_num"]
+            .sum()
+            .sort_values("fecha_d")
+            .reset_index(drop=True)
+        )
     else:
-        df_cal["val_num"] = 0.0
+        df_cal = pd.DataFrame({"fecha_d": [], "val_num": []})
+
+    if df_cal.empty:
+        df_cal = pd.DataFrame({"fecha_d": [datetime.date.today()], "val_num": [0.0]})
 
     df_cal["val_mostrar"] = np.where(
         np.isclose(df_cal["val_num"] % 1.0, 0.0),
@@ -687,10 +623,10 @@ def render_grafico_barras_calendario(
         df_cal["val_num"].round(2),
     )
     df_cal["etiqueta_x"] = [
-        f"{d.day:02d}-{meses_cortos_es[d.month]}" for d in df_cal["fecha_d"]
+        f"{d.day:02d}-{meses_cortos_es[d.month]}/{str(d.year)[-2:]}" for d in df_cal["fecha_d"]
     ]
     df_cal["fecha_larga"] = [
-        f"{d.day:02d}-{meses_cortos_es[d.month]} ({dias_es[d.weekday()]})"
+        f"{d.day:02d}-{meses_cortos_es[d.month]}-{d.year} ({dias_es[d.weekday()]})"
         for d in df_cal["fecha_d"]
     ]
 
@@ -701,7 +637,7 @@ def render_grafico_barras_calendario(
         go.Bar(
             x=df_cal["etiqueta_x"],
             y=df_cal["val_num"],
-            width=0.34,
+            width=0.38 if len(df_cal) <= 45 else None,
             marker=dict(
                 color=color_barra,
                 cornerradius=3,
@@ -755,7 +691,7 @@ def render_grafico_barras_calendario(
     st.plotly_chart(
         fig,
         use_container_width=True,
-        key=f"{key_prefix}_diaria_{anio_cur}_{mes_cur}_{THEME['modo']}",
+        key=f"{key_prefix}_diaria_{len(df_cal)}_{THEME['modo']}",
     )
 
 
