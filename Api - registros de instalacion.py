@@ -653,7 +653,9 @@ def get_poligonos_inst_mr_pg():
             "MR",
             "Sector_comercial",
             "Orden_inst",
-            "Medidores"
+            "Medidores",
+            area_km2,
+            vertice
         FROM "Usuarios"."Poligono_inst_MR — colonias_mr60k"
         WHERE geom IS NOT NULL
     """
@@ -678,7 +680,9 @@ def get_poligonos_inst_mr_pg():
             "MR",
             "Sector_comercial",
             "Orden_inst",
-            "Medidores"
+            "Medidores",
+            area_km2,
+            vertice
         FROM "Poligono_inst_MR — colonias_mr60k"
         WHERE geom IS NOT NULL
     """
@@ -1131,6 +1135,7 @@ st.markdown(
 logo_url = "https://raw.githubusercontent.com/Miaa-Aguascalientes/Logos/38504978c8f77a4dac38ad476f74dbdee6af2cad/LogoMIAA.svg"
 st.sidebar.image(logo_url, use_container_width=True)
 
+
 def alternar_tema():
     st.session_state["tema_oscuro"] = not st.session_state.get("tema_oscuro", False)
 
@@ -1346,13 +1351,102 @@ else:
     )
 
 # ==============================================================================
-# SECCIÓN 6.5: PROCESAMIENTO GLOBAL DE POLÍGONOS DE INSTALACIÓN (FID)
+# SECCIÓN 6.5: PROCESAMIENTO GLOBAL DE POLÍGONOS DE INSTALACIÓN (Poligono_inst_MR — colonias_mr60k)
 # ==============================================================================
 poligonos_procesados = {}
 lat_acumuladas, lon_acumuladas = [], []
 poligonos_coords_list = []
+df_resumen_sectores_mr = pd.DataFrame()
 
-if not df_poligonos.empty:
+def _extraer_anillos_geom(geom):
+    """Devuelve lista de anillos exteriores como listas de [lat, lon] desde Polygon o MultiPolygon."""
+    if geom is None or geom.is_empty:
+        return []
+    rings = []
+    if geom.geom_type == "Polygon":
+        coords_lat_lon = [[float(y), float(x)] for x, y in geom.exterior.coords]
+        if coords_lat_lon:
+            rings.append(coords_lat_lon)
+    elif geom.geom_type == "MultiPolygon":
+        for poly in geom.geoms:
+            if not poly.is_empty:
+                coords_lat_lon = [[float(y), float(x)] for x, y in poly.exterior.coords]
+                if coords_lat_lon:
+                    rings.append(coords_lat_lon)
+    return rings
+
+if gdf_poligonos_mr is not None and not gdf_poligonos_mr.empty and "fid" in gdf_poligonos_mr.columns:
+    gdf_mr_valid = gdf_poligonos_mr.dropna(subset=["fid", "geometry"]).copy()
+    gdf_mr_valid["fid_str"] = gdf_mr_valid["fid"].apply(
+        lambda x: str(int(float(x))) if str(x).replace(".", "", 1).isdigit() else str(x)
+    )
+
+    try:
+        ordered_fid_strs = sorted(
+            gdf_mr_valid["fid_str"].unique().tolist(),
+            key=lambda x: float(x) if x.replace(".", "", 1).isdigit() else x,
+        )
+    except Exception:
+        ordered_fid_strs = sorted(gdf_mr_valid["fid_str"].unique().tolist(), key=str)
+
+    fids_disponibles = ordered_fid_strs
+    tot_poligonos_val = len(fids_disponibles)
+
+    for fid_str in fids_disponibles:
+        sub_mr = gdf_mr_valid[gdf_mr_valid["fid_str"] == fid_str]
+        if sub_mr.empty:
+            continue
+
+        sec_comercial = (
+            sub_mr["Sector_comercial"].dropna().iloc[0]
+            if "Sector_comercial" in sub_mr.columns and not sub_mr["Sector_comercial"].dropna().empty
+            else "N/A"
+        )
+        area_val = (
+            pd.to_numeric(sub_mr["area_km2"], errors="coerce").dropna().iloc[0]
+            if "area_km2" in sub_mr.columns and not pd.to_numeric(sub_mr["area_km2"], errors="coerce").dropna().empty
+            else 0.0
+        )
+        med_val = (
+            pd.to_numeric(sub_mr["Medidores"], errors="coerce").fillna(0).sum()
+            if "Medidores" in sub_mr.columns
+            else 0
+        )
+        vert_val = (
+            pd.to_numeric(sub_mr["vertice"], errors="coerce").fillna(0).sum()
+            if "vertice" in sub_mr.columns
+            else 0
+        )
+
+        rings_totales = []
+        vertices_geom_total = 0
+        for geom_item in sub_mr["geometry"]:
+            rings_item = _extraer_anillos_geom(geom_item)
+            for ring in rings_item:
+                rings_totales.append(ring)
+                vertices_geom_total += len(ring)
+                for lat_c, lon_c in ring:
+                    lat_acumuladas.append(lat_c)
+                    lon_acumuladas.append(lon_c)
+
+        if rings_totales:
+            coordenadas_principales = rings_totales[0]
+            vert_final = int(vert_val) if int(vert_val) > 0 else int(vertices_geom_total)
+
+            poligonos_procesados[fid_str] = {
+                "fid": fid_str,
+                "coordenadas": coordenadas_principales,
+                "rings": rings_totales,
+                "sector": sec_comercial,
+                "area": round(float(area_val), 2),
+                "medidores_db": int(med_val),
+                "vertis": vert_final,
+            }
+            for ring in rings_totales:
+                if len(ring) >= 3:
+                    poligonos_coords_list.append((fid_str, tuple((c[0], c[1]) for c in ring)))
+
+elif not df_poligonos.empty:
     raw_fids_sucios = df_poligonos["FID"].dropna().unique().tolist()
     try:
         raw_fids = sorted(raw_fids_sucios, key=lambda x: float(x))
@@ -1417,6 +1511,7 @@ if not df_poligonos.empty:
             poligonos_procesados[fid_str] = {
                 "fid": fid_str,
                 "coordenadas": coordenadas_poligono,
+                "rings": [coordenadas_poligono],
                 "sector": sec_comercial,
                 "area": area_val,
                 "medidores_db": med_val,
@@ -2793,7 +2888,7 @@ with tab_anomalias:
         )
 
 # ------------------------------------------------------------------------------
-# SECCIÓN 11 PESTAÑA: MAPA DE POLÍGONOS DE INSTALACIÓN
+# SECCIÓN 11 PESTAÑA: MAPA DE POLÍGONOS DE INSTALACIÓN (Poligono_inst_MR — colonias_mr60k)
 # ------------------------------------------------------------------------------
 with tab_poligonos:
     col_c_izq, col_c_centro, col_c_der = st.columns([0.22, 0.52, 0.26])
@@ -2849,7 +2944,6 @@ with tab_poligonos:
                 if not datos:
                     continue
                 inst_count = conteo_medidores_instalados.get(f_id, 0)
-                polygon_coords_lon_lat = [[coord[1], coord[0]] for coord in datos["coordenadas"]]
 
                 if inst_count == 0:
                     color = [239, 68, 68, 190]
@@ -2861,15 +2955,19 @@ with tab_poligonos:
                     color = [234, 179, 8, 190]
                     elevation = float(inst_count * 10 + 25)
 
-                pydeck_data.append({
-                    "polygon": polygon_coords_lon_lat,
-                    "elevation": elevation,
-                    "color": color,
-                    "fid": str(f_id),
-                    "sector": str(datos["sector"]),
-                    "instalados": int(inst_count),
-                    "medidores_db": int(datos["medidores_db"]),
-                })
+                rings_to_render = datos.get("rings") or ([datos["coordenadas"]] if datos.get("coordenadas") else [])
+                for ring_lat_lon in rings_to_render:
+                    polygon_coords_lon_lat = [[coord[1], coord[0]] for coord in ring_lat_lon]
+                    if len(polygon_coords_lon_lat) >= 3:
+                        pydeck_data.append({
+                            "polygon": polygon_coords_lon_lat,
+                            "elevation": elevation,
+                            "color": color,
+                            "fid": str(f_id),
+                            "sector": str(datos["sector"]),
+                            "instalados": int(inst_count),
+                            "medidores_db": int(datos["medidores_db"]),
+                        })
 
             line_rgba = [96, 165, 250, 200] if ES_OSCURO else [2, 86, 208, 180]
             layer = pdk.Layer(
@@ -2929,7 +3027,67 @@ with tab_poligonos:
                 unsafe_allow_html=True,
             )
 
-            if not df_poligonos.empty and "Sector_comercial" in df_poligonos.columns:
+            if gdf_poligonos_mr is not None and not gdf_poligonos_mr.empty and "Sector_comercial" in gdf_poligonos_mr.columns:
+                df_mr_sec_base = gdf_poligonos_mr.dropna(subset=["fid", "Sector_comercial"]).copy()
+                df_mr_sec_base["f_id"] = df_mr_sec_base["fid"].apply(
+                    lambda x: str(int(float(x))) if str(x).replace(".", "", 1).isdigit() else str(x)
+                )
+                df_mr_sec_base["Medidores_num"] = pd.to_numeric(
+                    df_mr_sec_base["Medidores"], errors="coerce"
+                ).fillna(0)
+
+                df_fids_mr_unicos = df_mr_sec_base.groupby(
+                    ["f_id", "Sector_comercial"], as_index=False
+                )["Medidores_num"].max()
+                df_fids_mr_unicos["inst_fid"] = df_fids_mr_unicos["f_id"].map(conteo_medidores_instalados).fillna(0)
+
+                df_resumen_sectores = df_fids_mr_unicos.groupby("Sector_comercial", as_index=False).agg(
+                    med_db=("Medidores_num", "sum"),
+                    med_inst=("inst_fid", "sum"),
+                )
+                df_resumen_sectores["med_db"] = df_resumen_sectores["med_db"].astype(int)
+                df_resumen_sectores["med_inst"] = df_resumen_sectores["med_inst"].astype(int)
+                df_resumen_sectores["avance"] = np.where(
+                    df_resumen_sectores["med_db"] > 0,
+                    np.round((df_resumen_sectores["med_inst"] / df_resumen_sectores["med_db"]) * 100.0, 1),
+                    0.0,
+                )
+                df_resumen_sectores = df_resumen_sectores.sort_values(by="avance", ascending=False)
+
+                for _, row_sec in df_resumen_sectores.iterrows():
+                    s_nombre = row_sec["Sector_comercial"]
+                    s_med_db = int(row_sec["med_db"])
+                    s_med_instalados = int(row_sec["med_inst"])
+                    s_avance = float(row_sec["avance"])
+                    s_avance_cap = min(s_avance, 100.0)
+
+                    dot_color = (
+                        "#22c55e" if s_avance >= 80.0 else ("#ef4444" if s_avance <= 40.0 else "#eab308")
+                    ) if ES_OSCURO else (
+                        "#16a34a" if s_avance >= 80.0 else ("#dc2626" if s_avance <= 40.0 else "#ca8a04")
+                    )
+
+                    st.markdown(
+                        f"""
+                        <div style="display: flex; justify-content: space-between; align-items: center; font-size: 13px; margin-bottom: 10px; border-bottom: 1px solid {THEME['border_soft']}; padding-bottom: 8px;">
+                            <div style="width: 25%; display: flex; align-items: center; gap: 8px; color: {THEME['text']}; font-weight: bold; font-size: 14px;">
+                                <span style="width: 10px; height: 10px; background-color: {dot_color}; border-radius: 50%; display: inline-block;"></span>
+                                {s_nombre}
+                            </div>
+                            <div style="width: 25%; color: {THEME['text_muted']}; text-align: center; font-weight: 600; font-size: 13px;">{s_med_db:,}</div>
+                            <div style="width: 25%; color: {THEME['text']}; text-align: center; font-weight: bold; font-size: 13px;">{s_med_instalados:,}</div>
+                            <div style="width: 25%; text-align: right;">
+                                <div style="font-size: 12px; color: {THEME['text']}; font-weight: bold; margin-bottom: 3px;">{s_avance}%</div>
+                                <div style="background-color: {THEME['border']}; border-radius: 4px; width: 100%; height: 8px; overflow: hidden;">
+                                    <div style="background-color: {dot_color}; width: {s_avance_cap}%; height: 100%; border-radius: 4px;"></div>
+                                </div>
+                            </div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+                del df_mr_sec_base, df_fids_mr_unicos, df_resumen_sectores
+            elif not df_poligonos.empty and "Sector_comercial" in df_poligonos.columns:
                 df_fids_unicos = (
                     df_poligonos.groupby(["FID", "Sector_comercial"], as_index=False)["Medidores"]
                     .first()
