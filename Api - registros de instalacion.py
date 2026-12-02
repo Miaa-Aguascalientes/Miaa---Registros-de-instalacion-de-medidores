@@ -316,7 +316,6 @@ custom_style = f"""
         color: {THEME["text"]};
     }}
 
-    /* Etiquetas específicas con clase en su contenedor padre */
     .etiqueta-azul-tema div[data-testid="stTextInput"] label,
     .etiqueta-azul-tema div[data-testid="stTextInput"] label *,
     .etiqueta-azul-tema div[data-testid="stSelectbox"] label,
@@ -427,7 +426,6 @@ custom_style = f"""
         background: transparent !important;
     }}
 
-    /* Texto y tono de todas las pestañas st.tabs (principales y sub-pestañas) */
     div[data-testid="stTabs"],
     .stTabs {{
         margin-top: 5px;
@@ -501,6 +499,47 @@ custom_style = f"""
         -webkit-text-fill-color: {COLOR_TAB_HOVER} !important;
         opacity: 1 !important;
     }}
+
+    /* Controles compactos de cabecera para el gráfico tipo calendario/período */
+    .periodo-header-title {{
+        font-size: 13px;
+        font-weight: 700;
+        color: {THEME["text"]};
+        margin: 0;
+        line-height: 1.25;
+    }}
+
+    .periodo-nav-label {{
+        font-size: 12px;
+        font-weight: 600;
+        color: {THEME["text_muted"]};
+        text-align: center;
+        white-space: nowrap;
+        padding: 4px 2px;
+    }}
+
+    div[data-testid="stSegmentedControl"] > div {{
+        background-color: {THEME["btn_bg"]} !important;
+        border: 1px solid {THEME["btn_border"]} !important;
+        border-radius: 8px !important;
+        padding: 2px !important;
+    }}
+
+    div[data-testid="stSegmentedControl"] button {{
+        border-radius: 6px !important;
+        font-size: 11px !important;
+        font-weight: 600 !important;
+        padding: 2px 10px !important;
+        min-height: 24px !important;
+        color: {THEME["text_muted"]} !important;
+    }}
+
+    div[data-testid="stSegmentedControl"] button[aria-pressed="true"] {{
+        background-color: {"#2563eb" if not ES_OSCURO else "#0284c7"} !important;
+        color: #ffffff !important;
+        -webkit-text-fill-color: #ffffff !important;
+        font-weight: 700 !important;
+    }}
     </style>
 """
 st.markdown(custom_style, unsafe_allow_html=True)
@@ -516,6 +555,302 @@ def aplicar_estilo_plotly(fig, **kwargs):
     base_layout.update(kwargs)
     fig.update_layout(**base_layout)
     return fig
+
+
+def render_grafico_barras_calendario(
+    df_fuente,
+    col_fecha_dt="fecha_dt",
+    col_valor=None,
+    titulo="Instalaciones por Día",
+    key_prefix="graf_cal",
+    height=230,
+    modo_por_defecto="Diaria",
+):
+    """
+    Renderiza el gráfico de barras con cabecera de navegación de mes (< Mes Año >)
+    y selector Mensual / Diaria, con barras esbeltas redondeadas, líneas punteadas
+    horizontales y tooltip estilo tarjeta con fecha y día de la semana en español.
+    """
+    meses_es = {
+        1: "Enero", 2: "Febrero", 3: "Marzo", 4: "Abril",
+        5: "Mayo", 6: "Junio", 7: "Julio", 8: "Agosto",
+        9: "Septiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre",
+    }
+    meses_cortos_es = {
+        1: "ene", 2: "feb", 3: "mar", 4: "abr",
+        5: "may", 6: "jun", 7: "jul", 8: "ago",
+        9: "sep", 10: "oct", 11: "nov", 12: "dic",
+    }
+    dias_es = {
+        0: "Lunes", 1: "Martes", 2: "Miércoles", 3: "Jueves",
+        4: "Viernes", 5: "Sábado", 6: "Domingo",
+    }
+
+    state_mes_key = f"{key_prefix}_mes_cursor"
+    state_modo_key = f"{key_prefix}_modo_seg"
+
+    dt_series = pd.Series(dtype="datetime64[ns]")
+    val_series = pd.Series(dtype="float64")
+
+    if df_fuente is not None and not df_fuente.empty:
+        if col_fecha_dt in df_fuente.columns:
+            dt_tmp = pd.to_datetime(df_fuente[col_fecha_dt], errors="coerce")
+            mask_valid = dt_tmp.notna()
+            dt_series = dt_tmp[mask_valid]
+            if col_valor and col_valor in df_fuente.columns:
+                val_series = pd.to_numeric(df_fuente.loc[mask_valid, col_valor], errors="coerce").fillna(0.0)
+            else:
+                val_series = pd.Series(1.0, index=dt_series.index)
+
+    if not dt_series.empty:
+        fecha_max_ref = dt_series.max().date()
+    else:
+        fecha_max_ref = datetime.date.today()
+
+    if state_mes_key not in st.session_state:
+        st.session_state[state_mes_key] = (fecha_max_ref.year, fecha_max_ref.month)
+
+    if state_modo_key not in st.session_state:
+        st.session_state[state_modo_key] = modo_por_defecto
+
+    anio_cur, mes_cur = st.session_state[state_mes_key]
+
+    def _paso_mes(delta):
+        y_act, m_act = st.session_state[state_mes_key]
+        nuevo_mes_dt = (datetime.date(y_act, m_act, 1) + pd.DateOffset(months=delta)).date()
+        st.session_state[state_mes_key] = (nuevo_mes_dt.year, nuevo_mes_dt.month)
+
+    c_titulo, c_nav, c_seg = st.columns([1.55, 1.35, 1.15])
+
+    with c_titulo:
+        st.markdown(f"<p class='periodo-header-title'>{titulo}</p>", unsafe_allow_html=True)
+
+    with c_nav:
+        n1, n2, n3 = st.columns([0.28, 1.0, 0.28])
+        with n1:
+            st.button(
+                "‹",
+                key=f"{key_prefix}_prev_m",
+                on_click=_paso_mes,
+                args=(-1,),
+                use_container_width=True,
+                help="Mes anterior",
+            )
+        with n2:
+            st.markdown(
+                f"<div class='periodo-nav-label'>{meses_es.get(mes_cur, '')} {anio_cur}</div>",
+                unsafe_allow_html=True,
+            )
+        with n3:
+            st.button(
+                "›",
+                key=f"{key_prefix}_next_m",
+                on_click=_paso_mes,
+                args=(1,),
+                use_container_width=True,
+                help="Mes siguiente",
+            )
+
+    with c_seg:
+        modo_sel = st.segmented_control(
+            "Escala temporal",
+            options=["Mensual", "Diaria"],
+            key=state_modo_key,
+            label_visibility="collapsed",
+        )
+        if not modo_sel:
+            modo_sel = "Diaria"
+
+    color_barra = "#2b6cb0" if not ES_OSCURO else "#38bdf8"
+    hover_bg = "#ffffff" if not ES_OSCURO else "#0b1a29"
+    hover_txt = "#0f172a" if not ES_OSCURO else "#f1f5f9"
+    hover_borde = "#e2e8f0" if not ES_OSCURO else "#1e3a5f"
+
+    if modo_sel == "Diaria":
+        primer_dia = datetime.date(anio_cur, mes_cur, 1)
+        if mes_cur == 12:
+            ultimo_dia = datetime.date(anio_cur, 12, 31)
+        else:
+            ultimo_dia = datetime.date(anio_cur, mes_cur + 1, 1) - datetime.timedelta(days=1)
+
+        rango_dias = pd.date_range(start=primer_dia, end=ultimo_dia, freq="D")
+        df_cal = pd.DataFrame({"fecha_d": rango_dias.date})
+
+        if not dt_series.empty:
+            df_tmp_ag = pd.DataFrame({
+                "fecha_d": dt_series.dt.date,
+                "val_num": val_series.to_numpy(dtype=float),
+            })
+            ag_dia = df_tmp_ag.groupby("fecha_d", as_index=False)["val_num"].sum()
+            df_cal = df_cal.merge(ag_dia, on="fecha_d", how="left")
+            df_cal["val_num"] = df_cal["val_num"].fillna(0.0)
+        else:
+            df_cal["val_num"] = 0.0
+
+        df_cal["val_mostrar"] = np.where(
+            np.isclose(df_cal["val_num"] % 1.0, 0.0),
+            df_cal["val_num"].astype(int),
+            df_cal["val_num"].round(2),
+        )
+        df_cal["etiqueta_x"] = [
+            f"{d.day:02d}-{meses_cortos_es[d.month]}" for d in df_cal["fecha_d"]
+        ]
+        df_cal["dia_sem"] = [dias_es[d.weekday()] for d in df_cal["fecha_d"]]
+        df_cal["fecha_larga"] = [
+            f"{d.day:02d}-{meses_cortos_es[d.month]} ({dias_es[d.weekday()]})"
+            for d in df_cal["fecha_d"]
+        ]
+
+        max_val = float(df_cal["val_num"].max()) if not df_cal.empty else 0.0
+        y_top = max(max_val * 1.15, 10.0) if max_val > 0 else 10.0
+
+        fig = go.Figure(
+            go.Bar(
+                x=df_cal["etiqueta_x"],
+                y=df_cal["val_num"],
+                width=0.34,
+                marker=dict(
+                    color=color_barra,
+                    cornerradius=3,
+                ),
+                customdata=np.stack(
+                    [df_cal["fecha_larga"].to_numpy(), df_cal["val_mostrar"].to_numpy()],
+                    axis=-1,
+                ),
+                hovertemplate=(
+                    "<b>%{customdata[0]}</b><br>"
+                    f"<span style='color:{THEME['text_muted']}'>Instalaciones:</span> "
+                    f"<b style='color:{color_barra}'>%{{customdata[1]:,}}</b>"
+                    "<extra></extra>"
+                ),
+            )
+        )
+
+        aplicar_estilo_plotly(
+            fig,
+            margin=dict(t=10, b=24, l=34, r=10),
+            height=height,
+            xaxis_title=None,
+            yaxis_title=None,
+            hovermode="x",
+            hoverlabel=dict(
+                bgcolor=hover_bg,
+                bordercolor=hover_borde,
+                font=dict(color=hover_txt, size=11),
+                align="left",
+            ),
+            xaxis=dict(
+                showgrid=False,
+                showline=True,
+                linecolor=THEME["plotly_grid"],
+                tickfont=dict(size=9.5, color=THEME["text_muted"]),
+                tickangle=0,
+            ),
+            yaxis=dict(
+                range=[0, y_top],
+                nticks=5,
+                showgrid=True,
+                gridcolor=THEME["plotly_grid"],
+                griddash="dot",
+                showline=False,
+                zeroline=True,
+                zerolinecolor=THEME["plotly_grid"],
+                tickfont=dict(size=9.5, color=THEME["text_muted"]),
+            ),
+        )
+    else:
+        if not dt_series.empty:
+            df_tmp_m = pd.DataFrame({
+                "periodo_m": dt_series.dt.to_period("M"),
+                "val_num": val_series.to_numpy(dtype=float),
+            })
+            df_mes_ag = (
+                df_tmp_m.groupby("periodo_m", as_index=False)["val_num"]
+                .sum()
+                .sort_values("periodo_m")
+            )
+        else:
+            df_mes_ag = pd.DataFrame(columns=["periodo_m", "val_num"])
+
+        if df_mes_ag.empty:
+            p_actual = pd.Period(datetime.date(anio_cur, mes_cur, 1), freq="M")
+            df_mes_ag = pd.DataFrame({"periodo_m": [p_actual], "val_num": [0.0]})
+
+        df_mes_ag["val_mostrar"] = np.where(
+            np.isclose(df_mes_ag["val_num"] % 1.0, 0.0),
+            df_mes_ag["val_num"].astype(int),
+            df_mes_ag["val_num"].round(2),
+        )
+        df_mes_ag["etiqueta_mes"] = [
+            f"{meses_cortos_es[p.month].capitalize()} {p.year}" for p in df_mes_ag["periodo_m"]
+        ]
+        df_mes_ag["nombre_completo_mes"] = [
+            f"{meses_es[p.month]} {p.year}" for p in df_mes_ag["periodo_m"]
+        ]
+
+        max_val_m = float(df_mes_ag["val_num"].max()) if not df_mes_ag.empty else 0.0
+        y_top_m = max(max_val_m * 1.15, 10.0) if max_val_m > 0 else 10.0
+        ancho_barra_m = 0.28 if len(df_mes_ag) <= 6 else 0.42
+
+        fig = go.Figure(
+            go.Bar(
+                x=df_mes_ag["etiqueta_mes"],
+                y=df_mes_ag["val_num"],
+                width=ancho_barra_m,
+                marker=dict(
+                    color=color_barra,
+                    cornerradius=3,
+                ),
+                customdata=np.stack(
+                    [df_mes_ag["nombre_completo_mes"].to_numpy(), df_mes_ag["val_mostrar"].to_numpy()],
+                    axis=-1,
+                ),
+                hovertemplate=(
+                    "<b>%{customdata[0]}</b><br>"
+                    f"<span style='color:{THEME['text_muted']}'>Instalaciones:</span> "
+                    f"<b style='color:{color_barra}'>%{{customdata[1]:,}}</b>"
+                    "<extra></extra>"
+                ),
+            )
+        )
+
+        aplicar_estilo_plotly(
+            fig,
+            margin=dict(t=10, b=24, l=42, r=10),
+            height=height,
+            xaxis_title=None,
+            yaxis_title=None,
+            hovermode="x",
+            hoverlabel=dict(
+                bgcolor=hover_bg,
+                bordercolor=hover_borde,
+                font=dict(color=hover_txt, size=11),
+                align="left",
+            ),
+            xaxis=dict(
+                showgrid=False,
+                showline=True,
+                linecolor=THEME["plotly_grid"],
+                tickfont=dict(size=9.5, color=THEME["text_muted"]),
+            ),
+            yaxis=dict(
+                range=[0, y_top_m],
+                nticks=5,
+                showgrid=True,
+                gridcolor=THEME["plotly_grid"],
+                griddash="dot",
+                showline=False,
+                zeroline=True,
+                zerolinecolor=THEME["plotly_grid"],
+                tickfont=dict(size=9.5, color=THEME["text_muted"]),
+            ),
+        )
+
+    st.plotly_chart(
+        fig,
+        use_container_width=True,
+        key=f"{key_prefix}_{modo_sel}_{anio_cur}_{mes_cur}_{THEME['modo']}",
+    )
 
 
 # ==============================================================================
@@ -1358,8 +1693,8 @@ lat_acumuladas, lon_acumuladas = [], []
 poligonos_coords_list = []
 df_resumen_sectores_mr = pd.DataFrame()
 
+
 def _extraer_anillos_geom(geom):
-    """Devuelve lista de anillos exteriores como listas de [lat, lon] desde Polygon o MultiPolygon."""
     if geom is None or geom.is_empty:
         return []
     rings = []
@@ -1374,6 +1709,7 @@ def _extraer_anillos_geom(geom):
                 if coords_lat_lon:
                     rings.append(coords_lat_lon)
     return rings
+
 
 if gdf_poligonos_mr is not None and not gdf_poligonos_mr.empty and "fid" in gdf_poligonos_mr.columns:
     gdf_mr_valid = gdf_poligonos_mr.dropna(subset=["fid", "geometry"]).copy()
@@ -1610,54 +1946,14 @@ with tab_principal:
 
     with col_g1:
         with st.container(border=True):
-            st.markdown(
-                "<p class='section-title'>Instalaciones por Día</p>",
-                unsafe_allow_html=True,
-            )
-            if col_fecha_ref and not df_filtrado.empty and not df_filtrado["fecha_dt"].isna().all():
-                df_dia = (
-                    df_filtrado["fecha_dt"]
-                    .dt.date.value_counts()
-                    .sort_index()
-                    .rename_axis("fecha_dia")
-                    .reset_index(name="size")
-                )
-                df_dia["fecha_dia"] = pd.to_datetime(df_dia["fecha_dia"]).dt.strftime("%d/%m/%Y")
-                fig_dia = px.bar(
-                    df_dia,
-                    x="fecha_dia",
-                    y="size",
-                    text="size",
-                    color_discrete_sequence=[AZUL_TEXTO],
-                )
-                del df_dia
-            else:
-                fig_dia = px.bar(
-                    pd.DataFrame({"Aviso": ["Sin fechas"], "Valor": [0]}),
-                    x="Aviso",
-                    y="Valor",
-                    text="Valor",
-                    color_discrete_sequence=[AZUL_TEXTO],
-                )
-
-            fig_dia.update_traces(
-                textposition="outside",
-                textfont_size=10,
-                textfont_color=THEME["plotly_font"],
-            )
-            aplicar_estilo_plotly(
-                fig_dia,
-                margin=dict(t=25, b=5, l=5, r=5),
-                height=230,
-                xaxis_title=None,
-                yaxis_title=None,
-                xaxis=dict(showgrid=False, linecolor=THEME["plotly_axis_line"]),
-                yaxis=dict(range=[0, 500], gridcolor=THEME["plotly_grid"]),
-            )
-            st.plotly_chart(
-                fig_dia,
-                use_container_width=True,
-                key=f"dash_prin_instalaciones_dia_{THEME['modo']}",
+            render_grafico_barras_calendario(
+                df_filtrado,
+                col_fecha_dt="fecha_dt",
+                col_valor=None,
+                titulo="Instalaciones por Día",
+                key_prefix="dash_prin_cal",
+                height=225,
+                modo_por_defecto="Diaria",
             )
 
     with col_g2:
@@ -1697,7 +1993,7 @@ with tab_principal:
             aplicar_estilo_plotly(
                 fig_pie,
                 margin=dict(t=25, b=25, l=10, r=130),
-                height=230,
+                height=245,
                 showlegend=True,
                 legend=dict(
                     orientation="v",
@@ -1763,16 +2059,16 @@ with tab_principal:
                             )
                         ],
                         margin=dict(t=5, b=5, l=5, r=5),
-                        height=230,
+                        height=245,
                         showlegend=True,
                         legend=dict(orientation="h", y=-0.2, font=dict(size=9, color=THEME["plotly_font"])),
                     )
                 else:
                     fig_cr = go.Figure(go.Pie(labels=["Sin Datos"], values=[0], hole=0.6))
-                    aplicar_estilo_plotly(fig_cr, height=230)
+                    aplicar_estilo_plotly(fig_cr, height=245)
             else:
                 fig_cr = go.Figure(go.Pie(labels=["Sin Datos"], values=[0], hole=0.6))
-                aplicar_estilo_plotly(fig_cr, height=230)
+                aplicar_estilo_plotly(fig_cr, height=245)
 
             st.plotly_chart(
                 fig_cr,
@@ -3244,48 +3540,14 @@ with tab_personal:
 
         with col_ex_left:
             with st.container(border=True):
-                st.markdown(
-                    "<p class='section-title'>Instalaciones por Día (Externo)</p>",
-                    unsafe_allow_html=True,
-                )
-                if col_fecha_ref and not df_externo.empty and not df_externo["fecha_dt"].isna().all():
-                    df_ed = (
-                        df_externo["fecha_dt"]
-                        .dt.date.value_counts()
-                        .sort_index()
-                        .rename_axis("fecha_dia")
-                        .reset_index(name="size")
-                    )
-                    df_ed["fecha_dia"] = pd.to_datetime(df_ed["fecha_dia"]).dt.strftime("%d/%m/%Y")
-                    fig_ext_dia = px.bar(
-                        df_ed, x="fecha_dia", y="size", text="size",
-                        color_discrete_sequence=["#f59e0b" if ES_OSCURO else "#d97706"],
-                    )
-                    del df_ed
-                else:
-                    fig_ext_dia = px.bar(
-                        pd.DataFrame({"Aviso": ["Sin datos"], "Valor": [0]}),
-                        x="Aviso", y="Valor", text="Valor",
-                        color_discrete_sequence=["#f59e0b" if ES_OSCURO else "#d97706"],
-                    )
-
-                fig_ext_dia.update_traces(
-                    textposition="outside",
-                    textfont_size=10,
-                    textfont_color=THEME["plotly_font"],
-                )
-                aplicar_estilo_plotly(
-                    fig_ext_dia,
-                    margin=dict(t=30, b=5, l=5, r=5),
-                    height=210,
-                    xaxis_title=None,
-                    yaxis_title=None,
-                    yaxis=dict(gridcolor=THEME["plotly_grid"]),
-                )
-                st.plotly_chart(
-                    fig_ext_dia,
-                    use_container_width=True,
-                    key=f"ext_instalaciones_dia_{THEME['modo']}",
+                render_grafico_barras_calendario(
+                    df_externo,
+                    col_fecha_dt="fecha_dt",
+                    col_valor=None,
+                    titulo="Instalaciones por Día (Externo)",
+                    key_prefix="ext_cal",
+                    height=180,
+                    modo_por_defecto="Diaria",
                 )
 
             with st.container(border=True):
@@ -3456,48 +3718,14 @@ with tab_personal:
 
         with col_mi_left:
             with st.container(border=True):
-                st.markdown(
-                    "<p class='section-title'>Instalaciones por Día (MIAA)</p>",
-                    unsafe_allow_html=True,
-                )
-                if col_fecha_ref and not df_miaa_pers.empty and not df_miaa_pers["fecha_dt"].isna().all():
-                    df_md = (
-                        df_miaa_pers["fecha_dt"]
-                        .dt.date.value_counts()
-                        .sort_index()
-                        .rename_axis("fecha_dia")
-                        .reset_index(name="size")
-                    )
-                    df_md["fecha_dia"] = pd.to_datetime(df_md["fecha_dia"]).dt.strftime("%d/%m/%Y")
-                    fig_miaa_dia = px.bar(
-                        df_md, x="fecha_dia", y="size", text="size",
-                        color_discrete_sequence=["#22c55e" if ES_OSCURO else "#16a34a"],
-                    )
-                    del df_md
-                else:
-                    fig_miaa_dia = px.bar(
-                        pd.DataFrame({"Aviso": ["Sin datos"], "Valor": [0]}),
-                        x="Aviso", y="Valor", text="Valor",
-                        color_discrete_sequence=["#22c55e" if ES_OSCURO else "#16a34a"],
-                    )
-
-                fig_miaa_dia.update_traces(
-                    textposition="outside",
-                    textfont_size=10,
-                    textfont_color=THEME["plotly_font"],
-                )
-                aplicar_estilo_plotly(
-                    fig_miaa_dia,
-                    margin=dict(t=30, b=5, l=5, r=5),
-                    height=210,
-                    xaxis_title=None,
-                    yaxis_title=None,
-                    yaxis=dict(gridcolor=THEME["plotly_grid"]),
-                )
-                st.plotly_chart(
-                    fig_miaa_dia,
-                    use_container_width=True,
-                    key=f"grafico_miaa_dia_unico_{THEME['modo']}",
+                render_grafico_barras_calendario(
+                    df_miaa_pers,
+                    col_fecha_dt="fecha_dt",
+                    col_valor=None,
+                    titulo="Instalaciones por Día (MIAA)",
+                    key_prefix="miaa_cal",
+                    height=180,
+                    modo_por_defecto="Diaria",
                 )
 
             with st.container(border=True):
@@ -3929,36 +4157,18 @@ with tab_sheets_interno:
         st.markdown("<div style='margin-bottom: 12px;'></div>", unsafe_allow_html=True)
 
         with st.container(border=True):
-            st.markdown(
-                "<p class='section-title'>Instalaciones por Día</p>",
-                unsafe_allow_html=True,
+            df_sheets_plot = df_sheets_interno.copy()
+            df_sheets_plot["_fecha_dt_s"] = fecha_dt_sheets
+            render_grafico_barras_calendario(
+                df_sheets_plot,
+                col_fecha_dt="_fecha_dt_s",
+                col_valor=col_inst_sheets,
+                titulo="Instalaciones por Día",
+                key_prefix="sheets_cal",
+                height=280,
+                modo_por_defecto="Diaria",
             )
-            if col_fecha_sheets and col_inst_sheets:
-                fig_bar_inst = px.bar(
-                    df_sheets_interno,
-                    x=col_fecha_sheets,
-                    y=col_inst_sheets,
-                    text=col_inst_sheets,
-                    color_discrete_sequence=[AZUL_TEXTO],
-                )
-                fig_bar_inst.update_traces(
-                    textposition="outside",
-                    textfont_size=10,
-                    textfont_color=THEME["plotly_font"],
-                )
-                aplicar_estilo_plotly(
-                    fig_bar_inst,
-                    margin=dict(t=20, b=5, l=5, r=5),
-                    height=300,
-                    xaxis_title=None,
-                    yaxis_title=None,
-                    yaxis=dict(gridcolor=THEME["plotly_grid"]),
-                )
-                st.plotly_chart(
-                    fig_bar_inst,
-                    use_container_width=True,
-                    key=f"sheets_inst_dia_{THEME['modo']}",
-                )
+            del df_sheets_plot
 
         st.markdown("<div style='margin-bottom: 10px;'></div>", unsafe_allow_html=True)
 
