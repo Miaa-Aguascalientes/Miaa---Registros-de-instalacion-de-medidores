@@ -630,6 +630,81 @@ def cargar_poligonos_db():
         return pd.DataFrame()
 
 
+@st.cache_data(ttl=3600, show_spinner=False)
+def get_poligonos_inst_mr_pg():
+    query_esquema = """
+        SELECT 
+            ST_AsText(geom) AS geom_wkt,
+            id,
+            fid,
+            "CVEGEO",
+            "CP",
+            "FECHA_ACT",
+            "NOM_ASEN",
+            "TIPO",
+            "NOMBRE_COM",
+            "Sector",
+            "Distrito",
+            "Col_atl",
+            "USUARIO",
+            "POBTOT",
+            "VIVTOT",
+            "VIVTOT_2",
+            "MR",
+            "Sector_comercial",
+            "Orden_inst",
+            "Medidores"
+        FROM "Usuarios"."Poligono_inst_MR — colonias_mr60k"
+        WHERE geom IS NOT NULL
+    """
+    query_sin_esquema = """
+        SELECT 
+            ST_AsText(geom) AS geom_wkt,
+            id,
+            fid,
+            "CVEGEO",
+            "CP",
+            "FECHA_ACT",
+            "NOM_ASEN",
+            "TIPO",
+            "NOMBRE_COM",
+            "Sector",
+            "Distrito",
+            "Col_atl",
+            "USUARIO",
+            "POBTOT",
+            "VIVTOT",
+            "VIVTOT_2",
+            "MR",
+            "Sector_comercial",
+            "Orden_inst",
+            "Medidores"
+        FROM "Poligono_inst_MR — colonias_mr60k"
+        WHERE geom IS NOT NULL
+    """
+    try:
+        engine = get_postgres_engine()
+        try:
+            df_pg = pd.read_sql(query_esquema, con=engine)
+        except Exception:
+            df_pg = pd.read_sql(query_sin_esquema, con=engine)
+
+        if not df_pg.empty and "geom_wkt" in df_pg.columns:
+            df_pg = df_pg.dropna(subset=["geom_wkt"])
+            if not df_pg.empty:
+                geometries = [wkt.loads(g) for g in df_pg["geom_wkt"]]
+                cols_attr = [c for c in df_pg.columns if c != "geom_wkt"]
+                gdf = gpd.GeoDataFrame(
+                    df_pg[cols_attr],
+                    geometry=geometries,
+                    crs="EPSG:32613",
+                ).to_crs(epsg=4326)
+                return gdf
+    except Exception as e:
+        print(f"Error cargando Poligono_inst_MR — colonias_mr60k: {e}")
+    return None
+
+
 @st.cache_data(ttl=600, show_spinner=False)
 def cargar_tipos_instalacion_db():
     try:
@@ -956,6 +1031,7 @@ col_fecha_ref = "fechaRegistro" if "fechaRegistro" in df.columns else None
 lat_centro, lon_centro = 21.8853, -102.2916
 
 gdf_colonias = get_todas_las_colonias()
+gdf_poligonos_mr = get_poligonos_inst_mr_pg()
 df_metas = cargar_metas_db()
 df_poligonos = cargar_poligonos_db()
 df_anomalias_db = cargar_anomalias_db()
@@ -1684,38 +1760,47 @@ with tab_principal:
                 )
                 agregar_capas_base(mapa_miaa)
 
-                if poligonos_procesados:
-                    fg_poligonos_fid = folium.FeatureGroup(
-                        name="Polígonos de Instalación (FID)", show=True
+                if gdf_poligonos_mr is not None and not gdf_poligonos_mr.empty:
+                    fg_poligonos_mr = folium.FeatureGroup(
+                        name="Polígonos Instalación MR", show=True
                     )
-                    for f_id, datos in poligonos_procesados.items():
-                        inst_count = conteo_medidores_instalados.get(f_id, 0)
-                        if inst_count == 0:
-                            color_hex = "#ef4444"
-                        elif inst_count >= max_inst_val * 0.5:
-                            color_hex = "#22c55e"
-                        else:
-                            color_hex = "#eab308"
+                    cols_tooltip_mr = [
+                        c for c in [
+                            "id", "fid", "CVEGEO", "CP", "FECHA_ACT", "NOM_ASEN",
+                            "TIPO", "NOMBRE_COM", "Sector", "Distrito", "Col_atl",
+                            "USUARIO", "POBTOT", "VIVTOT", "VIVTOT_2", "MR",
+                            "Sector_comercial", "Orden_inst", "Medidores",
+                        ]
+                        if c in gdf_poligonos_mr.columns
+                    ]
+                    aliases_mr = [f"{c}:" for c in cols_tooltip_mr]
 
-                        tooltip_pol_html = (
-                            f"<div style='font-size: 11px; color: {THEME['popup_text']};'>"
-                            f"<b>Polígono FID: {f_id}</b><br/>"
-                            f"Sector: {datos['sector']}<br/>"
-                            f"Medidores Instalados: {inst_count:,}<br/>"
-                            f"Medidores DB: {int(datos['medidores_db']):,}"
-                            f"</div>"
-                        )
-
-                        folium.Polygon(
-                            locations=datos["coordenadas"],
-                            color=THEME["pol_line"],
-                            weight=1.5,
-                            fill=True,
-                            fill_color=color_hex,
-                            fill_opacity=0.35,
-                            tooltip=folium.Tooltip(tooltip_pol_html),
-                        ).add_to(fg_poligonos_fid)
-                    fg_poligonos_fid.add_to(mapa_miaa)
+                    folium.GeoJson(
+                        gdf_poligonos_mr,
+                        name="Polígonos Instalación MR",
+                        style_function=lambda x: {
+                            "fillColor": "#22c55e" if ES_OSCURO else "#16a34a",
+                            "color": THEME["pol_line"],
+                            "weight": 1.6,
+                            "fillOpacity": 0.25,
+                        },
+                        highlight_function=lambda x: {
+                            "fillColor": THEME["pol_hi_fill"],
+                            "color": THEME["pol_hi_line"],
+                            "weight": 2.5,
+                            "fillOpacity": 0.42,
+                        },
+                        tooltip=folium.GeoJsonTooltip(
+                            fields=cols_tooltip_mr,
+                            aliases=aliases_mr,
+                            style=(
+                                f"background-color: {THEME['popup_bg']}; color: {THEME['popup_text']}; "
+                                f"border: 1px solid {THEME['popup_border']}; "
+                                "font-size: 11px; padding: 6px; border-radius: 4px;"
+                            ),
+                        ),
+                    ).add_to(fg_poligonos_mr)
+                    fg_poligonos_mr.add_to(mapa_miaa)
 
                 if gdf_colonias is not None and not gdf_colonias.empty:
                     fg_colonias = folium.FeatureGroup(
