@@ -2788,9 +2788,10 @@ with tab_principal:
                                     polLayerMap[fk] = layer;
                                     polPopupMap[fk] = popHtml;
                                 }}
+                                layer.bindPopup(popHtml, {{ maxWidth: 260 }});
                                 layer.on('click', function(e) {{
                                     L.DomEvent.stopPropagation(e);
-                                    if (fk) togglePoligono(fk, null);
+                                    if (fk) togglePoligono(fk, e.latlng, false);
                                 }});
                             }}
                         }}).addTo(fgPolMr);
@@ -2811,7 +2812,7 @@ with tab_principal:
                                 layer.bindPopup(popHtml, {{ maxWidth: 260 }});
                                 layer.on('click', function(e) {{
                                     L.DomEvent.stopPropagation(e);
-                                    if (fk) togglePoligono(fk, e.latlng);
+                                    if (fk) togglePoligono(fk, e.latlng, true);
                                 }});
                             }}
                         }}).addTo(fgPorcInst);
@@ -2898,15 +2899,19 @@ with tab_principal:
                         document.getElementById('btnResetPts').style.display = 'block';
                     }}
 
-                    function togglePoligono(fid, latlngPos) {{
+                    function togglePoligono(fid, latlngPos, openPopupManual = false) {{
                         if (activoFid) {{
                             if (badgeElMap[activoFid]) badgeElMap[activoFid].classList.remove('pol-badge-active');
-                            if (polLayerMap[activoFid]) polLayerMap[activoFid].setStyle({{ weight: 1.6, fillOpacity: 0.24 }});
+                            if (polLayerMap[activoFid]) {{
+                                polLayerMap[activoFid].setStyle({{ weight: 1.6, fillOpacity: 0.24 }});
+                                polLayerMap[activoFid].closePopup();
+                            }}
                         }}
 
                         if (!fid || activoFid === fid) {{
                             activoFid = null;
                             renderPuntosActivos(null);
+                            map.closePopup();
                             document.getElementById('btnResetPts').style.display = 'none';
                             return;
                         }}
@@ -2917,10 +2922,14 @@ with tab_principal:
                         if (polLayerMap[fid]) {{
                             polLayerMap[fid].setStyle({{ weight: 3, fillOpacity: 0.42 }});
                             if (polPopupMap[fid] && latlngPos) {{
-                                L.popup({{ maxWidth: 260 }})
-                                    .setLatLng(latlngPos)
-                                    .setContent(polPopupMap[fid])
-                                    .openOn(map);
+                                if (openPopupManual) {{
+                                    L.popup({{ maxWidth: 260 }})
+                                        .setLatLng(latlngPos)
+                                        .setContent(polPopupMap[fid])
+                                        .openOn(map);
+                                }} else {{
+                                    polLayerMap[fid].openPopup(latlngPos);
+                                }}
                             }}
                         }}
                         document.getElementById('btnResetPts').style.display = 'block';
