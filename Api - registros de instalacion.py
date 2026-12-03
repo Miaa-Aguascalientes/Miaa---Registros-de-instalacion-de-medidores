@@ -1837,20 +1837,7 @@ with tab_principal:
 
     st.markdown("<div style='margin-bottom: 8px;'></div>", unsafe_allow_html=True)
 
-    # Primera fila: Instalaciones por Día a todo el ancho
-    with st.container(border=True):
-        render_grafico_barras_calendario(
-            df_filtrado,
-            col_fecha_dt="fecha_dt",
-            col_valor=None,
-            titulo="Instalaciones por Día",
-            key_prefix="dash_prin_cal",
-            height=225,
-        )
-
-    st.markdown("<div style='margin-bottom: 8px;'></div>", unsafe_allow_html=True)
-
-    # Segunda fila: Distribución por Tipo de Instalación | Cuadro vs Registro | Instalaciones por Mes | Total de Anomalías
+    # Primera fila: Distribución por Tipo de Instalación | Cuadro vs Registro | Instalaciones por Mes | Total de Anomalías
     col_g1, col_g2, col_g3, col_g4 = st.columns([1.35, 0.95, 1.25, 0.95])
 
     with col_g1:
@@ -2059,6 +2046,19 @@ with tab_principal:
                 f'</div>',
                 unsafe_allow_html=True,
             )
+
+    st.markdown("<div style='margin-bottom: 8px;'></div>", unsafe_allow_html=True)
+
+    # Segunda fila: Instalaciones por Día a todo el ancho
+    with st.container(border=True):
+        render_grafico_barras_calendario(
+            df_filtrado,
+            col_fecha_dt="fecha_dt",
+            col_valor=None,
+            titulo="Instalaciones por Día",
+            key_prefix="dash_prin_cal",
+            height=225,
+        )
 
     st.markdown("<div style='margin-bottom: 8px;'></div>", unsafe_allow_html=True)
 
