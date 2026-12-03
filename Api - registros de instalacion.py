@@ -1982,6 +1982,315 @@ with tab_principal:
             else:
                 st.info("No se encontraron datos para los polígonos seleccionados.")
 
+    with col_inf2:
+        col_map_h, col_graf_h = st.columns([2.2, 1])
+
+        with col_map_h:
+            with st.container(border=True):
+                st.markdown(
+                    "<p class='section-title'>Mapa de Instalaciones (Externo vs MIAA)</p>",
+                    unsafe_allow_html=True,
+                )
+
+                df_fuente_mapa = df_filtrado
+                if (
+                    not df_fuente_mapa.empty
+                    and "latitud" in df_fuente_mapa.columns
+                    and "longitud" in df_fuente_mapa.columns
+                ):
+                    df_mapa_valido = df_fuente_mapa.dropna(subset=["latitud", "longitud"])
+                else:
+                    df_mapa_valido = df_fuente_mapa.iloc[0:0]
+
+                if not df_mapa_valido.empty:
+                    map_lat = float(df_mapa_valido["latitud"].mean())
+                    map_lon = float(df_mapa_valido["longitud"].mean())
+                else:
+                    map_lat, map_lon = lat_centro, lon_centro
+
+                mapa_miaa = folium.Map(
+                    location=[map_lat, map_lon],
+                    zoom_start=12,
+                    tiles=None,
+                    prefer_canvas=True,
+                )
+                agregar_capas_base(mapa_miaa)
+
+                if gdf_poligonos_mr is not None and not gdf_poligonos_mr.empty:
+                    fg_poligonos_mr = folium.FeatureGroup(
+                        name="Polígonos Instalación MR", show=True
+                    )
+                    cols_tooltip_mr = [
+                        c for c in [
+                            "id", "fid", "CVEGEO", "CP", "FECHA_ACT", "NOM_ASEN",
+                            "TIPO", "NOMBRE_COM", "Sector", "Distrito", "Col_atl",
+                            "USUARIO", "POBTOT", "VIVTOT", "VIVTOT_2", "MR",
+                            "Sector_comercial", "Orden_inst", "Medidores",
+                        ]
+                        if c in gdf_poligonos_mr.columns
+                    ]
+                    aliases_mr = [f"{c}:" for c in cols_tooltip_mr]
+                    paleta_poligonos = [
+                        "#22c55e", "#3b82f6", "#f59e0b", "#ec4899", "#8b5cf6",
+                        "#06b6d4", "#ef4444", "#84cc16", "#f97316", "#14b8a6",
+                        "#a855f7", "#eab308", "#10b981", "#6366f1", "#f43f5e",
+                        "#0ea5e9", "#d946ef", "#eab308", "#16a34a", "#2563eb",
+                    ]
+                    gdf_mr_colores = gdf_poligonos_mr.copy()
+                    gdf_mr_colores["_color_pol"] = [
+                        paleta_poligonos[i % len(paleta_poligonos)]
+                        for i in range(len(gdf_mr_colores))
+                    ]
+
+                    folium.GeoJson(
+                        gdf_mr_colores,
+                        name="Polígonos Instalación MR",
+                        style_function=lambda feat: {
+                            "fillColor": feat["properties"].get("_color_pol", AZUL_TEXTO),
+                            "color": THEME["pol_line"],
+                            "weight": 1.6,
+                            "fillOpacity": 0.35,
+                        },
+                        highlight_function=lambda feat: {
+                            "fillColor": feat["properties"].get("_color_pol", THEME["pol_hi_fill"]),
+                            "color": THEME["pol_hi_line"],
+                            "weight": 2.5,
+                            "fillOpacity": 0.55,
+                        },
+                        tooltip=folium.GeoJsonTooltip(
+                            fields=cols_tooltip_mr,
+                            aliases=aliases_mr,
+                            style=(
+                                f"background-color: {THEME['popup_bg']}; color: {THEME['popup_text']}; "
+                                f"border: 1px solid {THEME['popup_border']}; "
+                                "font-size: 11px; padding: 6px; border-radius: 4px;"
+                            ),
+                        ),
+                    ).add_to(fg_poligonos_mr)
+                    fg_poligonos_mr.add_to(mapa_miaa)
+
+                if gdf_colonias is not None and not gdf_colonias.empty:
+                    fg_colonias = folium.FeatureGroup(
+                        name="Polígonos de Colonias", show=False
+                    )
+                    folium.GeoJson(
+                        gdf_colonias,
+                        name="Polígonos de Colonias",
+                        style_function=lambda x: {
+                            "fillColor": AZUL_TEXTO,
+                            "color": AZUL_TEXTO,
+                            "weight": 1.2,
+                            "fillOpacity": 0.08,
+                        },
+                        highlight_function=lambda x: {
+                            "fillColor": THEME["pol_hi_fill"],
+                            "color": THEME["pol_hi_line"],
+                            "weight": 2.5,
+                            "fillOpacity": 0.28,
+                        },
+                        tooltip=folium.GeoJsonTooltip(
+                            fields=["Col_atl", "Sector", "Distrito"],
+                            aliases=["Colonia:", "Sector:", "Distrito:"],
+                            style=(
+                                f"background-color: {THEME['popup_bg']}; color: {THEME['popup_text']}; "
+                                f"border: 1px solid {THEME['popup_border']}; "
+                                "font-size: 11px; padding: 6px; border-radius: 4px;"
+                            ),
+                        ),
+                    ).add_to(fg_colonias)
+                    fg_colonias.add_to(mapa_miaa)
+
+                if not df_mapa_valido.empty:
+                    fg_ext = folium.FeatureGroup(name="Instalaciones Externo", show=True)
+                    fg_miaa = folium.FeatureGroup(name="Instalaciones MIAA", show=True)
+
+                    fecha_str_col = (
+                        pd.to_datetime(df_mapa_valido["fechaInstalacion"], errors="coerce")
+                        .dt.strftime("%d/%m/%Y")
+                        .fillna("")
+                        if "fechaInstalacion" in df_mapa_valido.columns
+                        else pd.Series("", index=df_mapa_valido.index)
+                    )
+                    nombre_col = (
+                        df_mapa_valido["nombreCliente"].fillna("").astype(str)
+                        if "nombreCliente" in df_mapa_valido.columns
+                        else pd.Series("", index=df_mapa_valido.index)
+                    )
+                    predio_col = (
+                        df_mapa_valido["predio_viv"].fillna("").astype(str)
+                        if "predio_viv" in df_mapa_valido.columns
+                        else pd.Series("", index=df_mapa_valido.index)
+                    )
+                    dom_col = (
+                        df_mapa_valido["domicilio"].fillna("").astype(str)
+                        if "domicilio" in df_mapa_valido.columns
+                        else pd.Series("", index=df_mapa_valido.index)
+                    )
+                    col_col = (
+                        df_mapa_valido["colonia"].fillna("").astype(str)
+                        if "colonia" in df_mapa_valido.columns
+                        else pd.Series("", index=df_mapa_valido.index)
+                    )
+                    niv_col = (
+                        df_mapa_valido["nivel"].fillna("").astype(str)
+                        if "nivel" in df_mapa_valido.columns
+                        else pd.Series("", index=df_mapa_valido.index)
+                    )
+                    col_ser_c = next(
+                        (c for c in ["serieMedidor", "serie"] if c in df_mapa_valido.columns), None
+                    )
+                    serie_col = (
+                        df_mapa_valido[col_ser_c].fillna("").astype(str)
+                        if col_ser_c
+                        else pd.Series("", index=df_mapa_valido.index)
+                    )
+                    lugar_col = (
+                        df_mapa_valido["tipo_instalacion_nombre"].fillna("").astype(str)
+                        if "tipo_instalacion_nombre" in df_mapa_valido.columns
+                        else pd.Series("", index=df_mapa_valido.index)
+                    )
+                    ext_col = (
+                        df_mapa_valido["usuarioExterno"].fillna(False).astype(bool)
+                        if "usuarioExterno" in df_mapa_valido.columns
+                        else pd.Series(False, index=df_mapa_valido.index)
+                    )
+
+                    for idx, lat_v, lon_v, es_ext in zip(
+                        df_mapa_valido.index,
+                        df_mapa_valido["latitud"].to_numpy(),
+                        df_mapa_valido["longitud"].to_numpy(),
+                        ext_col.to_numpy(),
+                    ):
+                        color_punto = "#f59e0b" if es_ext else ("#d400ff" if ES_OSCURO else "#9333ea")
+                        target_fg = fg_ext if es_ext else fg_miaa
+
+                        info_popup = (
+                            f"<div style='font-size: 11px; line-height: 1.4; color: {THEME['popup_text']};'>"
+                            f"<b>Información del Servicio</b><br>"
+                            f"<b>Nombre:</b> {nombre_col.loc[idx]}<br>"
+                            f"<b>Número de Predio:</b> {predio_col.loc[idx]}<br>"
+                            f"<b>Domicilio:</b> {dom_col.loc[idx]}<br>"
+                            f"<b>Colonia:</b> {col_col.loc[idx]}<br>"
+                            f"<b>Nivel:</b> {niv_col.loc[idx]}<br>"
+                            f"<b>Serie del Medidor:</b> {serie_col.loc[idx]}<br>"
+                            f"<b>Fecha de Instalación:</b> {fecha_str_col.loc[idx]}<br>"
+                            f"<b>Lugar de Instalación:</b> {lugar_col.loc[idx]}<br>"
+                            f"</div>"
+                        )
+
+                        folium.CircleMarker(
+                            location=[float(lat_v), float(lon_v)],
+                            radius=2.5,
+                            color=color_punto,
+                            fill=True,
+                            fill_color=color_punto,
+                            fill_opacity=0.75,
+                            popup=folium.Popup(info_popup, max_width=300),
+                        ).add_to(target_fg)
+
+                    fg_ext.add_to(mapa_miaa)
+                    fg_miaa.add_to(mapa_miaa)
+
+                folium.LayerControl(position="topleft").add_to(mapa_miaa)
+
+                mapa_key_dinamica = f"mapa_estatico_instalaciones_{len(df_mapa_valido)}"
+                render_st_folium_seguro(
+                    mapa_miaa,
+                    width=700,
+                    height=320,
+                    key=mapa_key_dinamica,
+                )
+                del mapa_miaa
+
+        with col_graf_h:
+            with st.container(border=True):
+                st.markdown(
+                    "<p class='section-title'>Instalaciones por Mes</p>",
+                    unsafe_allow_html=True,
+                )
+
+                if col_fecha_ref and not df.empty and not df["fecha_dt"].isna().all():
+                    periodos = df["fecha_dt"].dropna().dt.to_period("M")
+                    df_mes = (
+                        periodos.value_counts()
+                        .sort_index()
+                        .rename_axis("Periodo")
+                        .reset_index(name="Cantidad")
+                    )
+                    meses_es = {
+                        1: "Enero", 2: "Febrero", 3: "Marzo", 4: "Abril",
+                        5: "Mayo", 6: "Junio", 7: "Julio", 8: "Agosto",
+                        9: "Septiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre",
+                    }
+                    df_mes["Mes"] = df_mes["Periodo"].apply(lambda x: f"{meses_es[x.month]} {x.year}")
+                else:
+                    df_mes = pd.DataFrame({"Mes": ["Sin datos"], "Cantidad": [0]})
+
+                colores_barras = [THEME["bar_even"], THEME["bar_odd"]] * ((len(df_mes) // 2) + 1)
+                max_cant = int(df_mes["Cantidad"].max()) if not df_mes.empty else 10
+
+                fig_mes_h = px.bar(
+                    df_mes,
+                    x="Cantidad",
+                    y="Mes",
+                    orientation="h",
+                    text="Cantidad",
+                    color="Mes",
+                    color_discrete_sequence=colores_barras,
+                )
+                fig_mes_h.update_traces(
+                    textposition="outside",
+                    textfont_size=10,
+                    textfont_color=THEME["plotly_font"],
+                )
+                aplicar_estilo_plotly(
+                    fig_mes_h,
+                    margin=dict(t=2, b=2, l=5, r=40),
+                    height=130,
+                    xaxis=dict(
+                        showgrid=False,
+                        showticklabels=False,
+                        title=None,
+                        range=[0, max_cant * 1.25],
+                    ),
+                    yaxis=dict(
+                        showgrid=False,
+                        title=None,
+                        tickfont=dict(size=10, color=THEME["plotly_font"]),
+                        categoryorder="array",
+                        categoryarray=df_mes["Mes"].tolist(),
+                    ),
+                    showlegend=False,
+                )
+                st.plotly_chart(
+                    fig_mes_h,
+                    use_container_width=True,
+                    key=f"dash_prin_instalaciones_mes_{THEME['modo']}",
+                )
+                del df_mes
+
+            with st.container(border=True):
+                st.markdown(
+                    "<p class='section-title' style='margin-bottom:8px;'>Total de Anomalías</p>",
+                    unsafe_allow_html=True,
+                )
+                total_anomalias_actual = (
+                    int((df_filtrado["anomalia_nombre"] != "SIN ANOMALÍA / REGULAR").sum())
+                    if not df_filtrado.empty and "anomalia_nombre" in df_filtrado.columns
+                    else 0
+                )
+
+                st.markdown(
+                    f"""
+                    <div style="display: flex; align-items: center; justify-content: center; gap: 20px; padding: 32px 0;">
+                        <div style="font-size: 38px; color: #e11d48;"><i class="fa-solid fa-triangle-exclamation"></i></div>
+                        <div style="font-size: 36px; font-weight: bold; color: {THEME["text"]};">{total_anomalias_actual:,}</div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+
+
     # ==============================================================================
     # SECCIÓN 9: LISTADO GENERAL DE INSTALACIONES (BUSCADOR ARRIBA PARA QUE EL MAPA LO LEA)
     # ==============================================================================
@@ -2853,9 +3162,9 @@ with tab_rutas_diarias:
             else:
                 st.info("No hay instaladores activos en el mapa.")
 
-    # ==============================================================================
-    # TABLA: DETALLE CRONOLÓGICO DE INSTALACIONES DE LA RUTA (CON NÚMERO DE PUNTO)
-    # ==============================================================================
+    # ========================================================================================
+    # SECCIÓN 9.3 TABLA: DETALLE CRONOLÓGICO DE INSTALACIONES DE LA RUTA (CON NÚMERO DE PUNTO) 
+    # ========================================================================================
     st.markdown("<div style='margin-top: 15px;'></div>", unsafe_allow_html=True)
     with st.container(border=True):
         st.markdown(
