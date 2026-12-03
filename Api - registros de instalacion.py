@@ -1,6 +1,7 @@
 import datetime
 import gc
 import math
+import re
 import folium
 from folium.plugins import Fullscreen, AntPath
 import geopandas as gpd
@@ -525,6 +526,14 @@ custom_style = f"""
     </style>
 """
 st.markdown(custom_style, unsafe_allow_html=True)
+
+
+def _limpiar_sector(valor):
+    s = str(valor).strip() if valor is not None else ""
+    if not s or s.upper() in ("NAN", "NONE", "N/A"):
+        return s
+    m = re.search(r"(\d+)$", s)
+    return m.group(1) if m else s
 
 
 def render_metric_card(titulo, valor, icono_fa, color_icono):
@@ -3112,13 +3121,10 @@ with tab_poligonos:
 
                 if inst_count == 0:
                     color = [239, 68, 68, 190]
-                    elevation = 15
                 elif inst_count >= max_inst_val * 0.5:
                     color = [34, 197, 94, 190]
-                    elevation = float(inst_count * 10 + 40)
                 else:
                     color = [234, 179, 8, 190]
-                    elevation = float(inst_count * 10 + 25)
 
                 rings_to_render = datos.get("rings") or ([datos["coordenadas"]] if datos.get("coordenadas") else [])
                 for ring_lat_lon in rings_to_render:
@@ -3126,24 +3132,24 @@ with tab_poligonos:
                     if len(polygon_coords_lon_lat) >= 3:
                         pydeck_data.append({
                             "polygon": polygon_coords_lon_lat,
-                            "elevation": elevation,
                             "color": color,
                             "fid": str(f_id),
-                            "sector": str(datos["sector"]),
+                            "sector": _limpiar_sector(datos["sector"]),
                             "instalados": int(inst_count),
                             "medidores_db": int(datos["medidores_db"]),
                         })
 
-            line_rgba = [96, 165, 250, 200] if ES_OSCURO else [2, 86, 208, 180]
+            line_rgba = [96, 165, 250, 220] if ES_OSCURO else [2, 86, 208, 200]
             layer = pdk.Layer(
                 "PolygonLayer",
                 pydeck_data,
                 get_polygon="polygon",
-                get_elevation="elevation",
                 get_fill_color="color",
                 get_line_color=line_rgba,
-                line_width_min_pixels=1,
-                extruded=True,
+                line_width_min_pixels=1.5,
+                stroked=True,
+                filled=True,
+                extruded=False,
                 pickable=True,
                 auto_highlight=True,
             )
@@ -3152,7 +3158,7 @@ with tab_poligonos:
                 map_style=THEME["pydeck_style"],
                 layers=[layer],
                 initial_view_state=pdk.ViewState(
-                    latitude=m_p_lat, longitude=m_p_lon, zoom=11.5, pitch=45, bearing=0
+                    latitude=m_p_lat, longitude=m_p_lon, zoom=11.5, pitch=0, bearing=0
                 ),
                 tooltip={
                     "html": (
@@ -3220,7 +3226,7 @@ with tab_poligonos:
                 df_resumen_sectores = df_resumen_sectores.sort_values(by="avance", ascending=False)
 
                 for _, row_sec in df_resumen_sectores.iterrows():
-                    s_nombre = row_sec["Sector_comercial"]
+                    s_nombre = _limpiar_sector(row_sec["Sector_comercial"])
                     s_med_db = int(row_sec["med_db"])
                     s_med_instalados = int(row_sec["med_inst"])
                     s_avance = float(row_sec["avance"])
@@ -3279,7 +3285,7 @@ with tab_poligonos:
                 df_resumen_sectores = df_resumen_sectores.sort_values(by="avance", ascending=False)
 
                 for _, row_sec in df_resumen_sectores.iterrows():
-                    s_nombre = row_sec["Sector_comercial"]
+                    s_nombre = _limpiar_sector(row_sec["Sector_comercial"])
                     s_med_db = int(row_sec["med_db"])
                     s_med_instalados = int(row_sec["med_inst"])
                     s_avance = float(row_sec["avance"])
@@ -3335,7 +3341,7 @@ with tab_poligonos:
 
             resumen_poligonos.append({
                 "FID": fid_val,
-                "Sector Comercial": datos["sector"],
+                "Sector Comercial": _limpiar_sector(datos["sector"]),
                 "Área (km²)": datos["area"],
                 "Medidores (DB)": med_db,
                 "Medidores Instalados (API)": inst_count,
