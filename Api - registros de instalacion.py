@@ -591,7 +591,7 @@ def render_grafico_barras_calendario(
     col_valor=None,
     titulo="Instalaciones por Día",
     key_prefix="graf_cal",
-    height=230,
+    height=210,
 ):
     meses_cortos_es = {
         1: "ene", 2: "feb", 3: "mar", 4: "abr",
@@ -662,7 +662,7 @@ def render_grafico_barras_calendario(
     ]
 
     n_dias = len(df_cal)
-    max_etiquetas_visibles = 10
+    max_etiquetas_visibles = 12
     if n_dias <= max_etiquetas_visibles:
         indices_ticks = list(range(n_dias))
     else:
@@ -673,8 +673,8 @@ def render_grafico_barras_calendario(
 
     tick_vals = [df_cal["etiqueta_x"].iloc[i] for i in indices_ticks]
     tick_text = [df_cal["etiqueta_x"].iloc[i] for i in indices_ticks]
-    angulo_x = -30 if n_dias > 18 else 0
-    margen_inferior = 34 if angulo_x != 0 else 24
+    angulo_x = -25 if n_dias > 22 else 0
+    margen_inferior = 30 if angulo_x != 0 else 22
 
     max_val = float(df_cal["val_num"].max()) if not df_cal.empty else 0.0
     y_top = max(max_val * 1.15, 10.0) if max_val > 0 else 10.0
@@ -683,7 +683,7 @@ def render_grafico_barras_calendario(
         go.Bar(
             x=df_cal["etiqueta_x"],
             y=df_cal["val_num"],
-            width=0.38 if n_dias <= 45 else None,
+            width=0.38 if n_dias <= 55 else None,
             marker=dict(
                 color=color_barra,
                 cornerradius=3,
@@ -703,7 +703,7 @@ def render_grafico_barras_calendario(
 
     aplicar_estilo_plotly(
         fig,
-        margin=dict(t=10, b=margen_inferior, l=34, r=12),
+        margin=dict(t=8, b=margen_inferior, l=34, r=12),
         height=height,
         xaxis_title=None,
         yaxis_title=None,
@@ -1840,6 +1840,59 @@ else:
 counts_list = list(conteo_medidores_instalados.values())
 max_inst_val = max(counts_list) if counts_list and max(counts_list) > 0 else 1
 
+# Resumen por sector reutilizable tanto en Dashboard Principal como en Mapa Polígonos
+df_resumen_sectores_dash = pd.DataFrame(columns=["Sector_comercial", "med_db", "med_inst", "avance"])
+if gdf_poligonos_mr is not None and not gdf_poligonos_mr.empty and "Sector_comercial" in gdf_poligonos_mr.columns:
+    df_mr_sec_base = gdf_poligonos_mr.dropna(subset=["fid", "Sector_comercial"]).copy()
+    df_mr_sec_base["f_id"] = df_mr_sec_base["fid"].apply(
+        lambda x: str(int(float(x))) if str(x).replace(".", "", 1).isdigit() else str(x)
+    )
+    df_mr_sec_base["Medidores_num"] = pd.to_numeric(
+        df_mr_sec_base["Medidores"], errors="coerce"
+    ).fillna(0)
+    df_fids_mr_unicos = df_mr_sec_base.groupby(
+        ["f_id", "Sector_comercial"], as_index=False
+    )["Medidores_num"].max()
+    df_fids_mr_unicos["inst_fid"] = df_fids_mr_unicos["f_id"].map(conteo_medidores_instalados).fillna(0)
+    df_resumen_sectores_dash = df_fids_mr_unicos.groupby("Sector_comercial", as_index=False).agg(
+        med_db=("Medidores_num", "sum"),
+        med_inst=("inst_fid", "sum"),
+    )
+    df_resumen_sectores_dash["med_db"] = df_resumen_sectores_dash["med_db"].astype(int)
+    df_resumen_sectores_dash["med_inst"] = df_resumen_sectores_dash["med_inst"].astype(int)
+    df_resumen_sectores_dash["avance"] = np.where(
+        df_resumen_sectores_dash["med_db"] > 0,
+        np.round((df_resumen_sectores_dash["med_inst"] / df_resumen_sectores_dash["med_db"]) * 100.0, 1),
+        0.0,
+    )
+    df_resumen_sectores_dash = df_resumen_sectores_dash.sort_values(by="avance", ascending=False)
+    del df_mr_sec_base, df_fids_mr_unicos
+elif not df_poligonos.empty and "Sector_comercial" in df_poligonos.columns:
+    df_fids_unicos = (
+        df_poligonos.groupby(["FID", "Sector_comercial"], as_index=False)["Medidores"]
+        .first()
+    )
+    df_fids_unicos["f_id"] = df_fids_unicos["FID"].apply(
+        lambda x: str(int(float(x))) if str(x).replace(".", "", 1).isdigit() else str(x)
+    )
+    df_fids_unicos["Medidores_num"] = pd.to_numeric(
+        df_fids_unicos["Medidores"], errors="coerce"
+    ).fillna(0)
+    df_fids_unicos["inst_fid"] = df_fids_unicos["f_id"].map(conteo_medidores_instalados).fillna(0)
+    df_resumen_sectores_dash = df_fids_unicos.groupby("Sector_comercial", as_index=False).agg(
+        med_db=("Medidores_num", "sum"),
+        med_inst=("inst_fid", "sum"),
+    )
+    df_resumen_sectores_dash["med_db"] = df_resumen_sectores_dash["med_db"].astype(int)
+    df_resumen_sectores_dash["med_inst"] = df_resumen_sectores_dash["med_inst"].astype(int)
+    df_resumen_sectores_dash["avance"] = np.where(
+        df_resumen_sectores_dash["med_db"] > 0,
+        np.round((df_resumen_sectores_dash["med_inst"] / df_resumen_sectores_dash["med_db"]) * 100.0, 1),
+        0.0,
+    )
+    df_resumen_sectores_dash = df_resumen_sectores_dash.sort_values(by="avance", ascending=False)
+    del df_fids_unicos
+
 # ==============================================================================
 # SECCIÓN 7: ESTRUCTURA DE PESTAÑAS PRINCIPALES
 # ==============================================================================
@@ -1863,7 +1916,7 @@ max_inst_val = max(counts_list) if counts_list and max(counts_list) > 0 else 1
 ])
 
 # ------------------------------------------------------------------------------
-# SECCIÓN 8 PESTAÑA: DASHBOARD PRINCIPAL
+# SECCIÓN 8 PESTAÑA: DASHBOARD PRINCIPAL (ACOMODO DE IMAGEN 1)
 # ------------------------------------------------------------------------------
 with tab_principal:
     sin_coords = (
@@ -1906,35 +1959,32 @@ with tab_principal:
 
     st.markdown("<div style='margin-bottom: 8px;'></div>", unsafe_allow_html=True)
 
-    # Fila 1: Instalaciones por Día (izquierda) + Instalaciones por Mes acomodado aquí (derecha)
-    col_g1, col_g2 = st.columns([1.85, 1.15])
+    # FILA 1: Instalaciones por Día (ancho completo)
+    with st.container(border=True):
+        render_grafico_barras_calendario(
+            df_filtrado,
+            col_fecha_dt="fecha_dt",
+            col_valor=None,
+            titulo="Instalaciones por Día",
+            key_prefix="dash_prin_cal",
+            height=195,
+        )
 
-    with col_g1:
-        with st.container(border=True):
-            render_grafico_barras_calendario(
-                df_filtrado,
-                col_fecha_dt="fecha_dt",
-                col_valor=None,
-                titulo="Instalaciones por Día",
-                key_prefix="dash_prin_cal",
-                height=230,
-            )
+    st.markdown("<div style='margin-bottom: 8px;'></div>", unsafe_allow_html=True)
 
-    with col_g2:
+    # FILA 2: 4 columnas -> Instalaciones por Mes | Distribución por Tipo de Instalación | Cuadros vs Registro | Total de Anomalías
+    c2_1, c2_2, c2_3, c2_4 = st.columns([1.05, 1.15, 1.0, 0.85])
+
+    with c2_1:
         with st.container(border=True):
             render_grafico_instalaciones_por_mes(
                 df_filtrado,
                 col_fecha_dt="fecha_dt",
                 key_prefix="dash_prin_inst_mes",
-                height=230,
+                height=225,
             )
 
-    st.markdown("<div style='margin-bottom: 8px;'></div>", unsafe_allow_html=True)
-
-    # Fila 2: Tipo de Instalación + Cuadro vs Registro + Total de Anomalías
-    col_d1, col_d2, col_d3 = st.columns([1.4, 1.0, 0.9])
-
-    with col_d1:
+    with c2_2:
         with st.container(border=True):
             st.markdown(
                 "<p class='section-title'>Distribución por Tipo de Instalación</p>",
@@ -1952,10 +2002,9 @@ with tab_principal:
                     go.Pie(
                         labels=df_tipo_inst["Tipo"],
                         values=df_tipo_inst["Cantidad"],
-                        hole=0.5,
+                        hole=0.52,
                         domain=dict(x=[0.0, 0.62], y=[0.05, 0.95]),
-                        textinfo="value+percent",
-                        texttemplate="%{value} (%{percent})",
+                        textinfo="percent",
                         textposition="outside",
                         textfont=dict(color=THEME["plotly_font"], size=9),
                         marker=dict(colors=colores_pie),
@@ -1966,12 +2015,12 @@ with tab_principal:
                 )
                 del df_tipo_inst
             else:
-                fig_pie = go.Figure(go.Pie(labels=["Sin Datos"], values=[len(df_filtrado)], hole=0.5))
+                fig_pie = go.Figure(go.Pie(labels=["Sin Datos"], values=[len(df_filtrado)], hole=0.52))
 
             aplicar_estilo_plotly(
                 fig_pie,
-                margin=dict(t=25, b=25, l=10, r=130),
-                height=235,
+                margin=dict(t=15, b=15, l=5, r=105),
+                height=225,
                 showlegend=True,
                 legend=dict(
                     orientation="v",
@@ -1979,7 +2028,7 @@ with tab_principal:
                     y=0.5,
                     xanchor="left",
                     x=1.02,
-                    font=dict(size=9, color=THEME["plotly_font"]),
+                    font=dict(size=8.5, color=THEME["plotly_font"]),
                 ),
             )
             st.plotly_chart(
@@ -1988,10 +2037,10 @@ with tab_principal:
                 key=f"dash_prin_tipo_inst_pie_{THEME['modo']}",
             )
 
-    with col_d2:
+    with c2_3:
         with st.container(border=True):
             st.markdown(
-                "<p class='section-title'>Cuadro vs Registro</p>",
+                "<p class='section-title'>Cuadros vs Registro</p>",
                 unsafe_allow_html=True,
             )
             if not df_filtrado.empty and "tipo_instalacion_nombre" in df_filtrado.columns:
@@ -2010,11 +2059,11 @@ with tab_principal:
                     )
                     fig_cr = go.Figure(
                         go.Pie(
-                            labels=["CUADRO", "REGISTRO"],
+                            labels=["Cuadros", "Registro"],
                             values=[cnt_cuadro, cnt_reg],
-                            hole=0.6,
-                            textinfo="value+percent",
-                            textfont=dict(color=THEME["plotly_font"], size=10),
+                            hole=0.62,
+                            textinfo="percent",
+                            textfont=dict(color=THEME["plotly_font"], size=9.5),
                             marker=dict(
                                 colors=[
                                     AZUL_TEXTO,
@@ -2030,23 +2079,23 @@ with tab_principal:
                                 text=txt_centro,
                                 x=0.5,
                                 y=0.5,
-                                font_size=16,
+                                font_size=15,
                                 font_color=THEME["plotly_font"],
                                 font_weight="bold",
                                 showarrow=False,
                             )
                         ],
-                        margin=dict(t=5, b=5, l=5, r=5),
-                        height=235,
+                        margin=dict(t=8, b=24, l=5, r=5),
+                        height=225,
                         showlegend=True,
-                        legend=dict(orientation="h", y=-0.2, font=dict(size=9, color=THEME["plotly_font"])),
+                        legend=dict(orientation="h", y=-0.18, font=dict(size=9, color=THEME["plotly_font"])),
                     )
                 else:
-                    fig_cr = go.Figure(go.Pie(labels=["Sin Datos"], values=[0], hole=0.6))
-                    aplicar_estilo_plotly(fig_cr, height=235)
+                    fig_cr = go.Figure(go.Pie(labels=["Sin Datos"], values=[0], hole=0.62))
+                    aplicar_estilo_plotly(fig_cr, height=225)
             else:
-                fig_cr = go.Figure(go.Pie(labels=["Sin Datos"], values=[0], hole=0.6))
-                aplicar_estilo_plotly(fig_cr, height=235)
+                fig_cr = go.Figure(go.Pie(labels=["Sin Datos"], values=[0], hole=0.62))
+                aplicar_estilo_plotly(fig_cr, height=225)
 
             st.plotly_chart(
                 fig_cr,
@@ -2054,7 +2103,7 @@ with tab_principal:
                 key=f"dash_prin_cuadro_vs_reg_{THEME['modo']}",
             )
 
-    with col_d3:
+    with c2_4:
         with st.container(border=True):
             st.markdown(
                 "<p class='section-title' style='margin-bottom:8px;'>Total de Anomalías</p>",
@@ -2068,71 +2117,30 @@ with tab_principal:
 
             st.markdown(
                 f"""
-                <div style="display: flex; align-items: center; justify-content: center; gap: 20px; padding: 68px 0;">
-                    <div style="font-size: 38px; color: #e11d48;"><i class="fa-solid fa-triangle-exclamation"></i></div>
-                    <div style="font-size: 36px; font-weight: bold; color: {THEME["text"]};">{total_anomalias_actual:,}</div>
+                <div style="display: flex; align-items: center; justify-content: center; gap: 18px; padding: 66px 0;">
+                    <div style="font-size: 38px; color: #f59e0b;"><i class="fa-solid fa-triangle-exclamation"></i></div>
+                    <div style="font-size: 34px; font-weight: 800; color: {THEME["text"]};">{total_anomalias_actual:,}</div>
                 </div>
                 """,
                 unsafe_allow_html=True,
             )
 
-    # ==============================================================================
-    # SECCIÓN 9: LISTADO GENERAL DE INSTALACIONES (BUSCADOR ARRIBA PARA QUE EL MAPA LO LEA)
-    # ==============================================================================
-    st.markdown("<div style='margin-top: 15px;'></div>", unsafe_allow_html=True)
-    with st.container(border=True):
-        st.markdown(
-            "<p class='section-title-lg'>📍 Listado General de Instalaciones de Medidores</p>",
-            unsafe_allow_html=True,
-        )
+    st.markdown("<div style='margin-bottom: 8px;'></div>", unsafe_allow_html=True)
 
-        st.markdown(
-            f'<p style="color: {AZUL_TEXTO}; -webkit-text-fill-color: {AZUL_TEXTO}; font-weight: 700; font-size: 14px; margin-bottom: 4px;">Buscar en cualquier registro (Predio, Cliente, Serie, Domicilio, etc.)</p>',
-            unsafe_allow_html=True,
-        )
-        busqueda_global_inst = st.text_input(
-            "Buscar en cualquier registro (Predio, Cliente, Serie, Domicilio, etc.)",
-            placeholder="Ej. 502934-1, VAZQUEZ, 222608...",
-            label_visibility="collapsed",
-            key="filtro_texto_global_inst",
-        )
+    # FILA 3: 3 columnas -> Mapa de Instalaciones | Resumen por Sector | Distribución por Nivel Tarifario
+    c3_1, c3_2, c3_3 = st.columns([1.25, 1.1, 1.05])
 
-        if not df_filtrado.empty:
-            df_filtrado_global = filtrar_por_texto(df_filtrado, busqueda_global_inst)
-        else:
-            df_filtrado_global = df_filtrado.iloc[0:0]
+    if not df_filtrado.empty and "latitud" in df_filtrado.columns and "longitud" in df_filtrado.columns:
+        df_mapa_valido = df_filtrado.dropna(subset=["latitud", "longitud"])
+    else:
+        df_mapa_valido = df_filtrado.iloc[0:0]
 
-    col_inf1, col_inf2 = st.columns([1, 1.8])
-
-    with col_inf1:
+    with c3_1:
         with st.container(border=True):
             st.markdown(
-                "<p class='section-title'>Eficiencia por Colonia y Polígono</p>",
+                "<p class='section-title'>Mapa de Instalaciones y Polígonos</p>",
                 unsafe_allow_html=True,
             )
-            if not df_eficiencia.empty:
-                st.dataframe(
-                    df_eficiencia, use_container_width=True, hide_index=True, height=340
-                )
-            else:
-                st.info("No se encontraron datos para los polígonos seleccionados.")
-
-    with col_inf2:
-        with st.container(border=True):
-            st.markdown(
-                "<p class='section-title'>Mapa de Instalaciones (Externo vs MIAA) y Polígonos de Instalación</p>",
-                unsafe_allow_html=True,
-            )
-
-            df_fuente_mapa = df_filtrado_global if not df_filtrado_global.empty else df_filtrado
-            if (
-                not df_fuente_mapa.empty
-                and "latitud" in df_fuente_mapa.columns
-                and "longitud" in df_fuente_mapa.columns
-            ):
-                df_mapa_valido = df_fuente_mapa.dropna(subset=["latitud", "longitud"])
-            else:
-                df_mapa_valido = df_fuente_mapa.iloc[0:0]
 
             if not df_mapa_valido.empty:
                 map_lat = float(df_mapa_valido["latitud"].mean())
@@ -2151,7 +2159,6 @@ with tab_principal:
             )
             agregar_capas_base(mapa_miaa)
 
-            # Capa dedicada: Polígonos de Instalación en el Mapa del Dashboard Principal
             fg_pol_instalacion = folium.FeatureGroup(
                 name="Polígonos de Instalación", show=True
             )
@@ -2211,8 +2218,6 @@ with tab_principal:
                 paleta_poligonos = [
                     "#22c55e", "#3b82f6", "#f59e0b", "#ec4899", "#8b5cf6",
                     "#06b6d4", "#ef4444", "#84cc16", "#f97316", "#14b8a6",
-                    "#a855f7", "#eab308", "#10b981", "#6366f1", "#f43f5e",
-                    "#0ea5e9", "#d946ef", "#eab308", "#16a34a", "#2563eb",
                 ]
                 gdf_mr_colores = gdf_poligonos_mr.copy()
                 gdf_mr_colores["_color_pol"] = [
@@ -2371,19 +2376,147 @@ with tab_principal:
 
             folium.LayerControl(position="topleft").add_to(mapa_miaa)
 
-            mapa_key_dinamica = f"mapa_estatico_instalaciones_{len(df_mapa_valido)}_{len(poligonos_procesados)}_{hash(busqueda_global_inst)}"
+            mapa_key_dinamica = f"mapa_fila3_instalaciones_{len(df_mapa_valido)}_{len(poligonos_procesados)}"
             render_st_folium_seguro(
                 mapa_miaa,
                 width=700,
-                height=340,
+                height=265,
                 key=mapa_key_dinamica,
             )
             del mapa_miaa
 
+    with c3_2:
+        with st.container(border=True):
+            st.markdown(
+                "<p class='section-title'>Resumen por Sector</p>",
+                unsafe_allow_html=True,
+            )
+            st.markdown(
+                f"""
+                <div style="display: flex; justify-content: space-between; align-items: center; font-size: 10.5px; color: {THEME['legend_text_sec']}; font-weight: bold; border-bottom: 1px solid {THEME['border']}; padding-bottom: 4px; margin-bottom: 6px;">
+                    <div style="width: 22%;">Sector</div>
+                    <div style="width: 26%; text-align: center;">Med. (BD)</div>
+                    <div style="width: 26%; text-align: center;">Instalados</div>
+                    <div style="width: 26%; text-align: right;">Avance</div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+            with st.container(height=230):
+                if not df_resumen_sectores_dash.empty:
+                    for _, row_sec in df_resumen_sectores_dash.iterrows():
+                        s_nombre = _limpiar_sector(row_sec["Sector_comercial"])
+                        s_med_db = int(row_sec["med_db"])
+                        s_med_instalados = int(row_sec["med_inst"])
+                        s_avance = float(row_sec["avance"])
+                        s_avance_cap = min(s_avance, 100.0)
+                        dot_color = _color_avance_hex(s_avance)
+
+                        st.markdown(
+                            f"""
+                            <div style="display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; margin-bottom: 7px; border-bottom: 1px solid {THEME['border_soft']}; padding-bottom: 5px;">
+                                <div style="width: 22%; display: flex; align-items: center; gap: 6px; color: {THEME['text']}; font-weight: bold;">
+                                    <span style="width: 8px; height: 8px; background-color: {dot_color}; border-radius: 50%; display: inline-block;"></span>
+                                    {s_nombre}
+                                </div>
+                                <div style="width: 26%; color: {THEME['text_muted']}; text-align: center; font-weight: 600;">{s_med_db:,}</div>
+                                <div style="width: 26%; color: {THEME['text']}; text-align: center; font-weight: bold;">{s_med_instalados:,}</div>
+                                <div style="width: 26%; text-align: right;">
+                                    <div style="font-size: 10.5px; color: {THEME['text']}; font-weight: bold; margin-bottom: 2px;">{s_avance}%</div>
+                                    <div style="background-color: {THEME['border']}; border-radius: 4px; width: 100%; height: 6px; overflow: hidden;">
+                                        <div style="background-color: {dot_color}; width: {s_avance_cap}%; height: 100%; border-radius: 4px;"></div>
+                                    </div>
+                                </div>
+                            </div>
+                            """,
+                            unsafe_allow_html=True,
+                        )
+                else:
+                    st.info("Sin datos de sectores disponibles.")
+
+    with c3_3:
+        with st.container(border=True):
+            st.markdown(
+                "<p class='section-title'>Distribución por Nivel Tarifario</p>",
+                unsafe_allow_html=True,
+            )
+            if not df_filtrado.empty and "nivel" in df_filtrado.columns:
+                df_niv_dash = (
+                    df_filtrado["nivel"]
+                    .fillna("SIN NIVEL")
+                    .astype(str)
+                    .str.strip()
+                    .value_counts()
+                    .rename_axis("Nivel")
+                    .reset_index(name="Cantidad")
+                )
+                fig_niv_dash = px.bar(
+                    df_niv_dash,
+                    x="Nivel",
+                    y="Cantidad",
+                    text="Cantidad",
+                    color="Nivel",
+                    color_discrete_sequence=px.colors.qualitative.Safe,
+                )
+                fig_niv_dash.update_traces(
+                    textposition="outside",
+                    textfont_size=9.5,
+                    textfont_color=THEME["plotly_font"],
+                )
+                max_niv_val = int(df_niv_dash["Cantidad"].max()) if not df_niv_dash.empty else 10
+                aplicar_estilo_plotly(
+                    fig_niv_dash,
+                    margin=dict(t=22, b=28, l=5, r=5),
+                    height=265,
+                    xaxis_title=None,
+                    yaxis_title=None,
+                    xaxis=dict(
+                        showgrid=False,
+                        tickfont=dict(size=9, color=THEME["plotly_font"]),
+                    ),
+                    yaxis=dict(
+                        showgrid=True,
+                        gridcolor=THEME["plotly_grid"],
+                        range=[0, max_niv_val * 1.2],
+                        tickfont=dict(size=9, color=THEME["text_muted"]),
+                    ),
+                    showlegend=False,
+                )
+                st.plotly_chart(
+                    fig_niv_dash,
+                    use_container_width=True,
+                    key=f"dash_prin_nivel_tarifario_{THEME['modo']}",
+                )
+                del df_niv_dash
+            else:
+                st.info("No hay datos de nivel tarifario disponibles.")
+
     # ==============================================================================
-    # SECCIÓN 9.1 (CONT.) RENDERIZADO DE LA TABLA PAGINADA ABAJO
+    # SECCIÓN 9: LISTADO GENERAL DE INSTALACIONES Y EFICIENCIA POR COLONIA
     # ==============================================================================
+    st.markdown("<div style='margin-top: 12px;'></div>", unsafe_allow_html=True)
     with st.container(border=True):
+        st.markdown(
+            "<p class='section-title-lg'>📍 Listado General de Instalaciones de Medidores</p>",
+            unsafe_allow_html=True,
+        )
+
+        st.markdown(
+            f'<p style="color: {AZUL_TEXTO}; -webkit-text-fill-color: {AZUL_TEXTO}; font-weight: 700; font-size: 14px; margin-bottom: 4px;">Buscar en cualquier registro (Predio, Cliente, Serie, Domicilio, etc.)</p>',
+            unsafe_allow_html=True,
+        )
+        busqueda_global_inst = st.text_input(
+            "Buscar en cualquier registro (Predio, Cliente, Serie, Domicilio, etc.)",
+            placeholder="Ej. 502934-1, VAZQUEZ, 222608...",
+            label_visibility="collapsed",
+            key="filtro_texto_global_inst",
+        )
+
+        if not df_filtrado.empty:
+            df_filtrado_global = filtrar_por_texto(df_filtrado, busqueda_global_inst)
+        else:
+            df_filtrado_global = df_filtrado.iloc[0:0]
+
         total_registros_filtrados = len(df_filtrado_global)
 
         if total_registros_filtrados > 0:
@@ -2468,6 +2601,18 @@ with tab_principal:
             del df_pagina_actual, df_tabla_final_hoja
         else:
             st.info("No se encontraron registros que coincidan con la búsqueda.")
+
+    with st.container(border=True):
+        st.markdown(
+            "<p class='section-title'>Eficiencia por Colonia y Polígono</p>",
+            unsafe_allow_html=True,
+        )
+        if not df_eficiencia.empty:
+            st.dataframe(
+                df_eficiencia, use_container_width=True, hide_index=True, height=300
+            )
+        else:
+            st.info("No se encontraron datos para los polígonos seleccionados.")
 
 # ------------------------------------------------------------------------------
 # SECCIÓN 9.2 PESTAÑA: SEGUIMIENTO DIARIO DE RUTAS E INSTALADORES
@@ -3274,45 +3419,14 @@ with tab_poligonos:
             )
 
             with st.container(height=515):
-                if gdf_poligonos_mr is not None and not gdf_poligonos_mr.empty and "Sector_comercial" in gdf_poligonos_mr.columns:
-                    df_mr_sec_base = gdf_poligonos_mr.dropna(subset=["fid", "Sector_comercial"]).copy()
-                    df_mr_sec_base["f_id"] = df_mr_sec_base["fid"].apply(
-                        lambda x: str(int(float(x))) if str(x).replace(".", "", 1).isdigit() else str(x)
-                    )
-                    df_mr_sec_base["Medidores_num"] = pd.to_numeric(
-                        df_mr_sec_base["Medidores"], errors="coerce"
-                    ).fillna(0)
-
-                    df_fids_mr_unicos = df_mr_sec_base.groupby(
-                        ["f_id", "Sector_comercial"], as_index=False
-                    )["Medidores_num"].max()
-                    df_fids_mr_unicos["inst_fid"] = df_fids_mr_unicos["f_id"].map(conteo_medidores_instalados).fillna(0)
-
-                    df_resumen_sectores = df_fids_mr_unicos.groupby("Sector_comercial", as_index=False).agg(
-                        med_db=("Medidores_num", "sum"),
-                        med_inst=("inst_fid", "sum"),
-                    )
-                    df_resumen_sectores["med_db"] = df_resumen_sectores["med_db"].astype(int)
-                    df_resumen_sectores["med_inst"] = df_resumen_sectores["med_inst"].astype(int)
-                    df_resumen_sectores["avance"] = np.where(
-                        df_resumen_sectores["med_db"] > 0,
-                        np.round((df_resumen_sectores["med_inst"] / df_resumen_sectores["med_db"]) * 100.0, 1),
-                        0.0,
-                    )
-                    df_resumen_sectores = df_resumen_sectores.sort_values(by="avance", ascending=False)
-
-                    for _, row_sec in df_resumen_sectores.iterrows():
+                if not df_resumen_sectores_dash.empty:
+                    for _, row_sec in df_resumen_sectores_dash.iterrows():
                         s_nombre = _limpiar_sector(row_sec["Sector_comercial"])
                         s_med_db = int(row_sec["med_db"])
                         s_med_instalados = int(row_sec["med_inst"])
                         s_avance = float(row_sec["avance"])
                         s_avance_cap = min(s_avance, 100.0)
-
-                        dot_color = (
-                            "#22c55e" if s_avance >= 80.0 else ("#ef4444" if s_avance <= 40.0 else "#eab308")
-                        ) if ES_OSCURO else (
-                            "#16a34a" if s_avance >= 80.0 else ("#dc2626" if s_avance <= 40.0 else "#ca8a04")
-                        )
+                        dot_color = _color_avance_hex(s_avance)
 
                         st.markdown(
                             f"""
@@ -3333,66 +3447,6 @@ with tab_poligonos:
                             """,
                             unsafe_allow_html=True,
                         )
-                    del df_mr_sec_base, df_fids_mr_unicos, df_resumen_sectores
-                elif not df_poligonos.empty and "Sector_comercial" in df_poligonos.columns:
-                    df_fids_unicos = (
-                        df_poligonos.groupby(["FID", "Sector_comercial"], as_index=False)["Medidores"]
-                        .first()
-                    )
-                    df_fids_unicos["f_id"] = df_fids_unicos["FID"].apply(
-                        lambda x: str(int(float(x))) if str(x).replace(".", "", 1).isdigit() else str(x)
-                    )
-                    df_fids_unicos["Medidores_num"] = pd.to_numeric(
-                        df_fids_unicos["Medidores"], errors="coerce"
-                    ).fillna(0)
-                    df_fids_unicos["inst_fid"] = df_fids_unicos["f_id"].map(conteo_medidores_instalados).fillna(0)
-
-                    df_resumen_sectores = df_fids_unicos.groupby("Sector_comercial", as_index=False).agg(
-                        med_db=("Medidores_num", "sum"),
-                        med_inst=("inst_fid", "sum"),
-                    )
-                    df_resumen_sectores["med_db"] = df_resumen_sectores["med_db"].astype(int)
-                    df_resumen_sectores["med_inst"] = df_resumen_sectores["med_inst"].astype(int)
-                    df_resumen_sectores["avance"] = np.where(
-                        df_resumen_sectores["med_db"] > 0,
-                        np.round((df_resumen_sectores["med_inst"] / df_resumen_sectores["med_db"]) * 100.0, 1),
-                        0.0,
-                    )
-                    df_resumen_sectores = df_resumen_sectores.sort_values(by="avance", ascending=False)
-
-                    for _, row_sec in df_resumen_sectores.iterrows():
-                        s_nombre = _limpiar_sector(row_sec["Sector_comercial"])
-                        s_med_db = int(row_sec["med_db"])
-                        s_med_instalados = int(row_sec["med_inst"])
-                        s_avance = float(row_sec["avance"])
-                        s_avance_cap = min(s_avance, 100.0)
-
-                        dot_color = (
-                            "#22c55e" if s_avance >= 80.0 else ("#ef4444" if s_avance <= 40.0 else "#eab308")
-                        ) if ES_OSCURO else (
-                            "#16a34a" if s_avance >= 80.0 else ("#dc2626" if s_avance <= 40.0 else "#ca8a04")
-                        )
-
-                        st.markdown(
-                            f"""
-                            <div style="display: flex; justify-content: space-between; align-items: center; font-size: 13px; margin-bottom: 10px; border-bottom: 1px solid {THEME['border_soft']}; padding-bottom: 8px;">
-                                <div style="width: 25%; display: flex; align-items: center; gap: 8px; color: {THEME['text']}; font-weight: bold; font-size: 14px;">
-                                    <span style="width: 10px; height: 10px; background-color: {dot_color}; border-radius: 50%; display: inline-block;"></span>
-                                    {s_nombre}
-                                </div>
-                                <div style="width: 25%; color: {THEME['text_muted']}; text-align: center; font-weight: 600; font-size: 13px;">{s_med_db:,}</div>
-                                <div style="width: 25%; color: {THEME['text']}; text-align: center; font-weight: bold; font-size: 13px;">{s_med_instalados:,}</div>
-                                <div style="width: 25%; text-align: right;">
-                                    <div style="font-size: 12px; color: {THEME['text']}; font-weight: bold; margin-bottom: 3px;">{s_avance}%</div>
-                                    <div style="background-color: {THEME['border']}; border-radius: 4px; width: 100%; height: 8px; overflow: hidden;">
-                                        <div style="background-color: {dot_color}; width: {s_avance_cap}%; height: 100%; border-radius: 4px;"></div>
-                                    </div>
-                                </div>
-                            </div>
-                            """,
-                            unsafe_allow_html=True,
-                        )
-                    del df_fids_unicos, df_resumen_sectores
                 else:
                     st.info("Sin datos de sectores disponibles.")
 
