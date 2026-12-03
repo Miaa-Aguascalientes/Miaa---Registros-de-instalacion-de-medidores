@@ -536,6 +536,19 @@ def _limpiar_sector(valor):
     return m.group(1) if m else s
 
 
+def _color_avance_rgba(avance_pct, alpha=190):
+    """Devuelve color RGBA idéntico al criterio de porcentaje de avance del Resumen por Sector."""
+    try:
+        pct = float(avance_pct)
+    except Exception:
+        pct = 0.0
+    if pct >= 80.0:
+        return [34, 197, 94, alpha] if ES_OSCURO else [22, 163, 74, alpha]
+    if pct <= 40.0:
+        return [239, 68, 68, alpha] if ES_OSCURO else [220, 38, 38, alpha]
+    return [234, 179, 8, alpha] if ES_OSCURO else [202, 138, 4, alpha]
+
+
 def render_metric_card(titulo, valor, icono_fa, color_icono):
     """
     Renderiza una tarjeta KPI (.metric-card) con la franja / cejita lateral
@@ -3118,13 +3131,9 @@ with tab_poligonos:
                 if not datos:
                     continue
                 inst_count = conteo_medidores_instalados.get(f_id, 0)
-
-                if inst_count == 0:
-                    color = [239, 68, 68, 190]
-                elif inst_count >= max_inst_val * 0.5:
-                    color = [34, 197, 94, 190]
-                else:
-                    color = [234, 179, 8, 190]
+                med_db_pol = int(datos["medidores_db"]) if datos.get("medidores_db") is not None else 0
+                pct_pol = round((inst_count / med_db_pol * 100.0), 1) if med_db_pol > 0 else 0.0
+                color = _color_avance_rgba(pct_pol, alpha=190)
 
                 rings_to_render = datos.get("rings") or ([datos["coordenadas"]] if datos.get("coordenadas") else [])
                 for ring_lat_lon in rings_to_render:
@@ -3136,7 +3145,8 @@ with tab_poligonos:
                             "fid": str(f_id),
                             "sector": _limpiar_sector(datos["sector"]),
                             "instalados": int(inst_count),
-                            "medidores_db": int(datos["medidores_db"]),
+                            "medidores_db": med_db_pol,
+                            "avance": f"{pct_pol}%",
                         })
 
             line_rgba = [96, 165, 250, 220] if ES_OSCURO else [2, 86, 208, 200]
@@ -3164,6 +3174,7 @@ with tab_poligonos:
                     "html": (
                         "<b>Polígono FID: {fid}</b><br/>Sector: {sector}"
                         "<br/>Medidores Instalados: {instalados}<br/>Medidores DB: {medidores_db}"
+                        "<br/>Avance: {avance}"
                     ),
                     "style": {
                         "backgroundColor": THEME["pydeck_tip_bg"],
