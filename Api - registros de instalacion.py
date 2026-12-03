@@ -1794,6 +1794,9 @@ max_inst_val = max(counts_list) if counts_list and max(counts_list) > 0 else 1
 # SECCIÓN 8 PESTAÑA: DASHBOARD PRINCIPAL
 # ------------------------------------------------------------------------------
 with tab_principal:
+    import json as _json
+    from streamlit.components.v1 import html as _components_html
+
     sin_coords = (
         int(df_filtrado["latitud"].isna().sum())
         if not df_filtrado.empty and "latitud" in df_filtrado.columns
@@ -1991,9 +1994,6 @@ with tab_principal:
                     "<p class='section-title'>Mapa de Instalaciones (Externo vs MIAA)</p>",
                     unsafe_allow_html=True,
                 )
-
-                import json as _json
-                from streamlit.components.v1 import html as _components_html
 
                 def _formato_badge_conteo(n):
                     n_int = int(n)
@@ -2473,6 +2473,7 @@ with tab_principal:
                     """,
                     unsafe_allow_html=True,
                 )
+
 
 
     # ==============================================================================
