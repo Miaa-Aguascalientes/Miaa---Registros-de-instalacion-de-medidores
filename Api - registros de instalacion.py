@@ -1987,8 +1987,13 @@ with tab_principal:
 
         with col_map_h:
             with st.container(border=True):
-                if "poligono_activo_mapa" not in st.session_state:
-                    st.session_state["poligono_activo_mapa"] = None
+                st.markdown(
+                    "<p class='section-title'>Mapa de Instalaciones (Externo vs MIAA)</p>",
+                    unsafe_allow_html=True,
+                )
+
+                import json as _json
+                from streamlit.components.v1 import html as _components_html
 
                 def _formato_badge_conteo(n):
                     n_int = int(n)
@@ -2010,23 +2015,6 @@ with tab_principal:
                     except Exception:
                         return s_id
 
-                col_mh_tit, col_mh_btn = st.columns([3.2, 1.3])
-                with col_mh_tit:
-                    titulo_mapa_act = (
-                        f"Mapa de Instalaciones — Polígono FID {st.session_state['poligono_activo_mapa']}"
-                        if st.session_state["poligono_activo_mapa"]
-                        else "Mapa de Instalaciones (Externo vs MIAA)"
-                    )
-                    st.markdown(
-                        f"<p class='section-title'>{titulo_mapa_act}</p>",
-                        unsafe_allow_html=True,
-                    )
-                with col_mh_btn:
-                    if st.session_state["poligono_activo_mapa"] is not None:
-                        if st.button("✖ Ver todos", key="btn_limpiar_pol_mapa", use_container_width=True):
-                            st.session_state["poligono_activo_mapa"] = None
-                            st.rerun()
-
                 if (
                     not df_filtrado.empty
                     and "latitud" in df_filtrado.columns
@@ -2036,9 +2024,7 @@ with tab_principal:
                 else:
                     df_todos_coords = df_filtrado.iloc[0:0].copy()
 
-                conteo_puntos_pol = {}
-                indices_por_pol = {}
-
+                puntos_por_pol = {}
                 if gdf_poligonos_mr is not None and not gdf_poligonos_mr.empty:
                     gdf_mr_work = gdf_poligonos_mr.copy()
                     gdf_mr_work["_fid_key"] = [
@@ -2065,294 +2051,340 @@ with tab_principal:
                             predicate="within",
                         )
                         if not joined.empty:
+                            fecha_s = (
+                                pd.to_datetime(df_todos_coords["fechaInstalacion"], errors="coerce")
+                                .dt.strftime("%d/%m/%Y")
+                                .fillna("")
+                                if "fechaInstalacion" in df_todos_coords.columns
+                                else pd.Series("", index=df_todos_coords.index)
+                            )
+                            nom_s = (
+                                df_todos_coords["nombreCliente"].fillna("").astype(str)
+                                if "nombreCliente" in df_todos_coords.columns
+                                else pd.Series("", index=df_todos_coords.index)
+                            )
+                            pred_s = (
+                                df_todos_coords["predio_viv"].fillna("").astype(str)
+                                if "predio_viv" in df_todos_coords.columns
+                                else pd.Series("", index=df_todos_coords.index)
+                            )
+                            dom_s = (
+                                df_todos_coords["domicilio"].fillna("").astype(str)
+                                if "domicilio" in df_todos_coords.columns
+                                else pd.Series("", index=df_todos_coords.index)
+                            )
+                            col_s = (
+                                df_todos_coords["colonia"].fillna("").astype(str)
+                                if "colonia" in df_todos_coords.columns
+                                else pd.Series("", index=df_todos_coords.index)
+                            )
+                            niv_s = (
+                                df_todos_coords["nivel"].fillna("").astype(str)
+                                if "nivel" in df_todos_coords.columns
+                                else pd.Series("", index=df_todos_coords.index)
+                            )
+                            col_ser = next(
+                                (c for c in ["serieMedidor", "serie"] if c in df_todos_coords.columns), None
+                            )
+                            ser_s = (
+                                df_todos_coords[col_ser].fillna("").astype(str)
+                                if col_ser
+                                else pd.Series("", index=df_todos_coords.index)
+                            )
+                            lug_s = (
+                                df_todos_coords["tipo_instalacion_nombre"].fillna("").astype(str)
+                                if "tipo_instalacion_nombre" in df_todos_coords.columns
+                                else pd.Series("", index=df_todos_coords.index)
+                            )
+                            ext_s = (
+                                df_todos_coords["usuarioExterno"].fillna(False).astype(bool)
+                                if "usuarioExterno" in df_todos_coords.columns
+                                else pd.Series(False, index=df_todos_coords.index)
+                            )
+
                             for fk, grp in joined.groupby("_fid_key"):
-                                idxs_unicos = grp.index.unique().tolist()
-                                indices_por_pol[str(fk)] = idxs_unicos
-                                conteo_puntos_pol[str(fk)] = len(idxs_unicos)
+                                lista_pts = []
+                                for idx_pt in grp.index.unique():
+                                    row_pt = df_todos_coords.loc[idx_pt]
+                                    es_ext_v = bool(ext_s.loc[idx_pt])
+                                    lista_pts.append({
+                                        "lat": float(row_pt["latitud"]),
+                                        "lon": float(row_pt["longitud"]),
+                                        "ext": es_ext_v,
+                                        "color": "#f59e0b" if es_ext_v else ("#d400ff" if ES_OSCURO else "#9333ea"),
+                                        "nombre": str(nom_s.loc[idx_pt]),
+                                        "predio": str(pred_s.loc[idx_pt]),
+                                        "dom": str(dom_s.loc[idx_pt]),
+                                        "col": str(col_s.loc[idx_pt]),
+                                        "niv": str(niv_s.loc[idx_pt]),
+                                        "ser": str(ser_s.loc[idx_pt]),
+                                        "fec": str(fecha_s.loc[idx_pt]),
+                                        "lug": str(lug_s.loc[idx_pt]),
+                                    })
+                                puntos_por_pol[str(fk)] = lista_pts
 
-                pol_sel_actual = st.session_state.get("poligono_activo_mapa")
-                if pol_sel_actual is not None:
-                    idxs_pol = indices_por_pol.get(str(pol_sel_actual), [])
-                    df_mapa_valido = (
-                        df_todos_coords.loc[idxs_pol]
-                        if idxs_pol
-                        else df_todos_coords.iloc[0:0]
-                    )
-                else:
-                    df_mapa_valido = df_todos_coords.iloc[0:0]
-
-                if not df_mapa_valido.empty:
-                    map_lat = float(df_mapa_valido["latitud"].mean())
-                    map_lon = float(df_mapa_valido["longitud"].mean())
-                elif gdf_poligonos_mr is not None and not gdf_poligonos_mr.empty:
+                if gdf_poligonos_mr is not None and not gdf_poligonos_mr.empty:
                     bounds = gdf_poligonos_mr.total_bounds
                     map_lon = float((bounds[0] + bounds[2]) / 2.0)
                     map_lat = float((bounds[1] + bounds[3]) / 2.0)
+                elif not df_todos_coords.empty:
+                    map_lat = float(df_todos_coords["latitud"].mean())
+                    map_lon = float(df_todos_coords["longitud"].mean())
                 else:
                     map_lat, map_lon = lat_centro, lon_centro
 
-                mapa_miaa = folium.Map(
-                    location=[map_lat, map_lon],
-                    zoom_start=12,
-                    tiles=None,
-                    prefer_canvas=True,
-                )
-                agregar_capas_base(mapa_miaa)
-
+                poligonos_js = []
                 if gdf_poligonos_mr is not None and not gdf_poligonos_mr.empty:
-                    fg_poligonos_mr = folium.FeatureGroup(
-                        name="Polígonos Instalación MR", show=True
-                    )
-                    cols_tooltip_mr = [
-                        c for c in [
-                            "id", "fid", "CVEGEO", "CP", "FECHA_ACT", "NOM_ASEN",
-                            "TIPO", "NOMBRE_COM", "Sector", "Distrito", "Col_atl",
-                            "USUARIO", "POBTOT", "VIVTOT", "VIVTOT_2", "MR",
-                            "Sector_comercial", "Orden_inst", "Medidores",
-                        ]
-                        if c in gdf_poligonos_mr.columns
-                    ]
-                    aliases_mr = [f"{c}:" for c in cols_tooltip_mr]
                     paleta_poligonos = [
                         "#22c55e", "#3b82f6", "#f59e0b", "#ec4899", "#8b5cf6",
                         "#06b6d4", "#ef4444", "#84cc16", "#f97316", "#14b8a6",
                         "#a855f7", "#eab308", "#10b981", "#6366f1", "#f43f5e",
                         "#0ea5e9", "#d946ef", "#eab308", "#16a34a", "#2563eb",
                     ]
-                    gdf_mr_colores = gdf_poligonos_mr.copy()
-                    gdf_mr_colores["_color_pol"] = [
-                        paleta_poligonos[i % len(paleta_poligonos)]
-                        for i in range(len(gdf_mr_colores))
-                    ]
-                    gdf_mr_colores["_fid_key"] = [
+                    gdf_mr_c = gdf_poligonos_mr.copy()
+                    gdf_mr_c["_fid_key"] = [
                         _extraer_fid_prop(row) or str(idx)
-                        for idx, row in gdf_mr_colores.iterrows()
+                        for idx, row in gdf_mr_c.iterrows()
                     ]
+                    gdf_geojson_clean = gdf_mr_c.drop(columns=["_fid_key"], errors="ignore").to_json()
 
-                    def _estilo_poligono(feat):
-                        fk = str(feat["properties"].get("_fid_key", ""))
-                        es_sel = pol_sel_actual is not None and fk == str(pol_sel_actual)
-                        return {
-                            "fillColor": feat["properties"].get("_color_pol", AZUL_TEXTO),
-                            "color": "#ef4444" if es_sel else THEME["pol_line"],
-                            "weight": 3.2 if es_sel else 1.8,
-                            "fillOpacity": 0.42 if es_sel else (0.14 if pol_sel_actual else 0.25),
-                        }
-
-                    folium.GeoJson(
-                        gdf_mr_colores,
-                        name="Polígonos Instalación MR",
-                        style_function=_estilo_poligono,
-                        highlight_function=lambda feat: {
-                            "fillColor": feat["properties"].get("_color_pol", THEME["pol_hi_fill"]),
-                            "color": THEME["pol_hi_line"],
-                            "weight": 2.8,
-                            "fillOpacity": 0.45,
-                        },
-                        tooltip=folium.GeoJsonTooltip(
-                            fields=cols_tooltip_mr,
-                            aliases=aliases_mr,
-                            style=(
-                                f"background-color: {THEME['popup_bg']}; color: {THEME['popup_text']}; "
-                                f"border: 1px solid {THEME['popup_border']}; "
-                                "font-size: 11px; padding: 6px; border-radius: 4px;"
-                            ),
-                        ),
-                    ).add_to(fg_poligonos_mr)
-
-                    fg_badges = folium.FeatureGroup(name="Conteo por Polígono", show=True)
-                    badge_bg = "#1e3a5f" if not ES_OSCURO else "#0f2942"
-                    badge_border = "#ffffff" if not ES_OSCURO else "#38bdf8"
-
-                    for idx_row, row_pol in gdf_mr_colores.iterrows():
-                        geom_p = row_pol.geometry
+                    for i_p, (_, r_p) in enumerate(gdf_mr_c.iterrows()):
+                        geom_p = r_p.geometry
                         if geom_p is None or geom_p.is_empty:
                             continue
-                        fk_p = str(row_pol["_fid_key"])
-                        cant_p = int(conteo_puntos_pol.get(fk_p, 0))
+                        fk_p = str(r_p["_fid_key"])
+                        pts_p = puntos_por_pol.get(fk_p, [])
+                        cant_p = len(pts_p)
                         if cant_p <= 0:
                             continue
                         pt_rep = geom_p.representative_point()
-                        txt_badge = _formato_badge_conteo(cant_p)
-                        es_sel_b = pol_sel_actual is not None and fk_p == str(pol_sel_actual)
-                        borde_act = "#facc15" if es_sel_b else badge_border
+                        poligonos_js.append({
+                            "fid": fk_p,
+                            "lat": float(pt_rep.y),
+                            "lon": float(pt_rep.x),
+                            "cant": cant_p,
+                            "badge": _formato_badge_conteo(cant_p),
+                            "color": paleta_poligonos[i_p % len(paleta_poligonos)],
+                            "puntos": pts_p,
+                        })
+                else:
+                    gdf_geojson_clean = "null"
 
-                        icon_badge = folium.DivIcon(
-                            html=f"""
-                            <div style="
-                                background-color: {badge_bg};
-                                color: #ffffff;
-                                border: 2.5px solid {borde_act};
-                                border-radius: 999px;
-                                min-width: 34px;
-                                height: 34px;
-                                padding: 0 7px;
-                                display: inline-flex;
-                                align-items: center;
-                                justify-content: center;
-                                font-size: 11px;
-                                font-weight: 800;
-                                box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35);
-                                white-space: nowrap;
-                                transform: translate(-50%, -50%);
-                            ">{txt_badge}</div>
-                            """,
-                            icon_size=(0, 0),
-                            icon_anchor=(0, 0),
-                        )
-                        folium.Marker(
-                            location=[float(pt_rep.y), float(pt_rep.x)],
-                            icon=icon_badge,
-                            tooltip=f"FID {fk_p}: {cant_p:,} instalaciones (clic en el polígono para ver)",
-                        ).add_to(fg_badges)
-
-                    fg_poligonos_mr.add_to(mapa_miaa)
-                    fg_badges.add_to(mapa_miaa)
-
-                if gdf_colonias is not None and not gdf_colonias.empty:
-                    fg_colonias = folium.FeatureGroup(
-                        name="Polígonos de Colonias", show=False
-                    )
-                    folium.GeoJson(
-                        gdf_colonias,
-                        name="Polígonos de Colonias",
-                        style_function=lambda x: {
-                            "fillColor": AZUL_TEXTO,
-                            "color": AZUL_TEXTO,
-                            "weight": 1.2,
-                            "fillOpacity": 0.08,
-                        },
-                        highlight_function=lambda x: {
-                            "fillColor": THEME["pol_hi_fill"],
-                            "color": THEME["pol_hi_line"],
-                            "weight": 2.5,
-                            "fillOpacity": 0.28,
-                        },
-                        tooltip=folium.GeoJsonTooltip(
-                            fields=["Col_atl", "Sector", "Distrito"],
-                            aliases=["Colonia:", "Sector:", "Distrito:"],
-                            style=(
-                                f"background-color: {THEME['popup_bg']}; color: {THEME['popup_text']}; "
-                                f"border: 1px solid {THEME['popup_border']}; "
-                                "font-size: 11px; padding: 6px; border-radius: 4px;"
-                            ),
-                        ),
-                    ).add_to(fg_colonias)
-                    fg_colonias.add_to(mapa_miaa)
-
-                if not df_mapa_valido.empty:
-                    fg_ext = folium.FeatureGroup(name="Instalaciones Externo", show=True)
-                    fg_miaa = folium.FeatureGroup(name="Instalaciones MIAA", show=True)
-
-                    fecha_str_col = (
-                        pd.to_datetime(df_mapa_valido["fechaInstalacion"], errors="coerce")
-                        .dt.strftime("%d/%m/%Y")
-                        .fillna("")
-                        if "fechaInstalacion" in df_mapa_valido.columns
-                        else pd.Series("", index=df_mapa_valido.index)
-                    )
-                    nombre_col = (
-                        df_mapa_valido["nombreCliente"].fillna("").astype(str)
-                        if "nombreCliente" in df_mapa_valido.columns
-                        else pd.Series("", index=df_mapa_valido.index)
-                    )
-                    predio_col = (
-                        df_mapa_valido["predio_viv"].fillna("").astype(str)
-                        if "predio_viv" in df_mapa_valido.columns
-                        else pd.Series("", index=df_mapa_valido.index)
-                    )
-                    dom_col = (
-                        df_mapa_valido["domicilio"].fillna("").astype(str)
-                        if "domicilio" in df_mapa_valido.columns
-                        else pd.Series("", index=df_mapa_valido.index)
-                    )
-                    col_col = (
-                        df_mapa_valido["colonia"].fillna("").astype(str)
-                        if "colonia" in df_mapa_valido.columns
-                        else pd.Series("", index=df_mapa_valido.index)
-                    )
-                    niv_col = (
-                        df_mapa_valido["nivel"].fillna("").astype(str)
-                        if "nivel" in df_mapa_valido.columns
-                        else pd.Series("", index=df_mapa_valido.index)
-                    )
-                    col_ser_c = next(
-                        (c for c in ["serieMedidor", "serie"] if c in df_mapa_valido.columns), None
-                    )
-                    serie_col = (
-                        df_mapa_valido[col_ser_c].fillna("").astype(str)
-                        if col_ser_c
-                        else pd.Series("", index=df_mapa_valido.index)
-                    )
-                    lugar_col = (
-                        df_mapa_valido["tipo_instalacion_nombre"].fillna("").astype(str)
-                        if "tipo_instalacion_nombre" in df_mapa_valido.columns
-                        else pd.Series("", index=df_mapa_valido.index)
-                    )
-                    ext_col = (
-                        df_mapa_valido["usuarioExterno"].fillna(False).astype(bool)
-                        if "usuarioExterno" in df_mapa_valido.columns
-                        else pd.Series(False, index=df_mapa_valido.index)
-                    )
-
-                    for idx, lat_v, lon_v, es_ext in zip(
-                        df_mapa_valido.index,
-                        df_mapa_valido["latitud"].to_numpy(),
-                        df_mapa_valido["longitud"].to_numpy(),
-                        ext_col.to_numpy(),
-                    ):
-                        color_punto = "#f59e0b" if es_ext else ("#d400ff" if ES_OSCURO else "#9333ea")
-                        target_fg = fg_ext if es_ext else fg_miaa
-
-                        info_popup = (
-                            f"<div style='font-size: 11px; line-height: 1.4; color: {THEME['popup_text']};'>"
-                            f"<b>Información del Servicio</b><br>"
-                            f"<b>Nombre:</b> {nombre_col.loc[idx]}<br>"
-                            f"<b>Número de Predio:</b> {predio_col.loc[idx]}<br>"
-                            f"<b>Domicilio:</b> {dom_col.loc[idx]}<br>"
-                            f"<b>Colonia:</b> {col_col.loc[idx]}<br>"
-                            f"<b>Nivel:</b> {niv_col.loc[idx]}<br>"
-                            f"<b>Serie del Medidor:</b> {serie_col.loc[idx]}<br>"
-                            f"<b>Fecha de Instalación:</b> {fecha_str_col.loc[idx]}<br>"
-                            f"<b>Lugar de Instalación:</b> {lugar_col.loc[idx]}<br>"
-                            f"</div>"
-                        )
-
-                        folium.CircleMarker(
-                            location=[float(lat_v), float(lon_v)],
-                            radius=3.5,
-                            color=color_punto,
-                            fill=True,
-                            fill_color=color_punto,
-                            fill_opacity=0.85,
-                            popup=folium.Popup(info_popup, max_width=300),
-                        ).add_to(target_fg)
-
-                    fg_ext.add_to(mapa_miaa)
-                    fg_miaa.add_to(mapa_miaa)
-
-                folium.LayerControl(position="topleft").add_to(mapa_miaa)
-
-                mapa_key_dinamica = f"mapa_estatico_instalaciones_{pol_sel_actual}_{len(df_mapa_valido)}"
-                resp_mapa = st_folium(
-                    mapa_miaa,
-                    width=700,
-                    height=320,
-                    use_container_width=True,
-                    key=f"{mapa_key_dinamica}_{THEME['modo']}",
-                    returned_objects=["last_active_drawing"],
+                colonias_geojson_clean = (
+                    gdf_colonias.to_json()
+                    if gdf_colonias is not None and not gdf_colonias.empty
+                    else "null"
                 )
-                del mapa_miaa
 
-                dibujo_activo = (resp_mapa or {}).get("last_active_drawing")
-                if isinstance(dibujo_activo, dict):
-                    nuevo_fid = _extraer_fid_prop(dibujo_activo.get("properties"))
-                    if nuevo_fid and nuevo_fid != str(pol_sel_actual or ""):
-                        st.session_state["poligono_activo_mapa"] = nuevo_fid
-                        st.rerun()
+                api_key = "cb1_26ji_1_864817f3cb73c0bdbe0daccd"
+                badge_bg = "#1e3a5f" if not ES_OSCURO else "#0f2942"
+                badge_border = "#ffffff" if not ES_OSCURO else "#38bdf8"
+                tile_url = (
+                    f"https://{{s}}.basemaps.cartocdn.com/dark_all/{{z}}/{{x}}/{{y}}.png?key={api_key}"
+                    if ES_OSCURO
+                    else "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+                )
+                tile_attr = "&copy; OpenStreetMap"
 
-                if pol_sel_actual is None:
-                    st.caption("Haz clic sobre cualquier polígono para cargar y mostrar sus instalaciones.")
+                mapa_html_cliente = f"""
+                <!DOCTYPE html>
+                <html>
+                <head>
+                    <meta charset="utf-8" />
+                    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+                    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+                    <style>
+                        html, body, #map {{
+                            margin: 0; padding: 0; width: 100%; height: 100%;
+                            background: {THEME["card_bg"]};
+                        }}
+                        .leaflet-control-attribution {{ display: none !important; }}
+                        .pol-badge-circle {{
+                            background-color: {badge_bg};
+                            color: #ffffff;
+                            border: 2.5px solid {badge_border};
+                            border-radius: 999px;
+                            min-width: 34px;
+                            height: 34px;
+                            padding: 0 7px;
+                            display: inline-flex;
+                            align-items: center;
+                            justify-content: center;
+                            font-family: sans-serif;
+                            font-size: 11px;
+                            font-weight: 800;
+                            box-shadow: 0 3px 8px rgba(0,0,0,0.35);
+                            white-space: nowrap;
+                            transform: translate(-50%, -50%);
+                            cursor: pointer;
+                            transition: transform 0.15s ease, border-color 0.15s ease;
+                        }}
+                        .pol-badge-circle:hover {{
+                            transform: translate(-50%, -50%) scale(1.12);
+                        }}
+                        .pol-badge-active {{
+                            border-color: #facc15 !important;
+                            background-color: #0284c7 !important;
+                            transform: translate(-50%, -50%) scale(1.15);
+                        }}
+                        .btn-reset-pts {{
+                            position: absolute;
+                            bottom: 10px;
+                            left: 10px;
+                            z-index: 999;
+                            background: {THEME["card_bg"]};
+                            color: {THEME["text"]};
+                            border: 1px solid {THEME["border"]};
+                            border-radius: 6px;
+                            padding: 4px 10px;
+                            font-family: sans-serif;
+                            font-size: 11px;
+                            font-weight: 700;
+                            cursor: pointer;
+                            box-shadow: 0 2px 6px rgba(0,0,0,0.25);
+                            display: none;
+                        }}
+                        .leaflet-popup-content-wrapper, .leaflet-popup-tip {{
+                            background-color: {THEME["popup_bg"]} !important;
+                            color: {THEME["popup_text"]} !important;
+                            border: 1px solid {THEME["popup_border"]} !important;
+                        }}
+                    </style>
+                </head>
+                <body>
+                    <div id="map"></div>
+                    <button id="btnResetPts" class="btn-reset-pts" onclick="togglePoligono(null)">
+                        ✖ Ocultar puntos
+                    </button>
+                    <script>
+                        const map = L.map('map', {{ preferCanvas: true }}).setView([{map_lat}, {map_lon}], 12);
+                        L.tileLayer('{tile_url}', {{ attribution: '{tile_attr}', maxZoom: 20 }}).addTo(map);
+
+                        const polGeojson = {gdf_geojson_clean};
+                        const colGeojson = {colonias_geojson_clean};
+                        const poligonosData = {_json.dumps(poligonos_js)};
+
+                        const polLayerMap = {{}};
+                        const ptsLayerMap = {{}};
+                        const badgeElMap = {{}};
+                        let activoFid = null;
+
+                        if (colGeojson) {{
+                            L.geoJSON(colGeojson, {{
+                                style: {{ color: '{AZUL_TEXTO}', weight: 1.1, fillOpacity: 0.05 }}
+                            }}).addTo(map);
+                        }}
+
+                        function extraerFid(props) {{
+                            if (!props) return null;
+                            const raw = props.fid !== undefined && props.fid !== null ? props.fid : props.id;
+                            if (raw === undefined || raw === null || String(raw).trim() === '') return null;
+                            const num = Number(raw);
+                            return !isNaN(num) && String(raw).trim() !== '' ? String(Math.trunc(num)) : String(raw).trim();
+                        }}
+
+                        if (polGeojson) {{
+                            L.geoJSON(polGeojson, {{
+                                style: function(feat) {{
+                                    const idx = (feat.id !== undefined) ? Number(feat.id) : 0;
+                                    const colores = ["#22c55e", "#3b82f6", "#f59e0b", "#ec4899", "#8b5cf6", "#06b6d4", "#ef4444", "#84cc16", "#f97316", "#14b8a6"];
+                                    const col = colores[Math.abs(idx) % colores.length];
+                                    return {{
+                                        fillColor: col,
+                                        color: '{THEME["pol_line"]}',
+                                        weight: 1.6,
+                                        fillOpacity: 0.24
+                                    }};
+                                }},
+                                onEachFeature: function(feat, layer) {{
+                                    const fk = extraerFid(feat.properties);
+                                    if (fk) polLayerMap[fk] = layer;
+                                    layer.on('click', function(e) {{
+                                        L.DomEvent.stopPropagation(e);
+                                        if (fk && ptsLayerMap[fk]) togglePoligono(fk);
+                                    }});
+                                }}
+                            }}).addTo(map);
+                        }}
+
+                        poligonosData.forEach(function(p) {{
+                            const grp = L.layerGroup();
+                            (p.puntos || []).forEach(function(pt) {{
+                                const popupHtml =
+                                    `<div style="font-size:11px;line-height:1.4;color:{THEME["popup_text"]};">` +
+                                    `<b>Información del Servicio</b><br>` +
+                                    `<b>Nombre:</b> ${{pt.nombre}}<br>` +
+                                    `<b>Número de Predio:</b> ${{pt.predio}}<br>` +
+                                    `<b>Domicilio:</b> ${{pt.dom}}<br>` +
+                                    `<b>Colonia:</b> ${{pt.col}}<br>` +
+                                    `<b>Nivel:</b> ${{pt.niv}}<br>` +
+                                    `<b>Serie del Medidor:</b> ${{pt.ser}}<br>` +
+                                    `<b>Fecha de Instalación:</b> ${{pt.fec}}<br>` +
+                                    `<b>Lugar de Instalación:</b> ${{pt.lug}}` +
+                                    `</div>`;
+                                L.circleMarker([pt.lat, pt.lon], {{
+                                    radius: 3.5,
+                                    color: pt.color,
+                                    fillColor: pt.color,
+                                    fillOpacity: 0.9,
+                                    weight: 1
+                                }}).bindPopup(popupHtml, {{ maxWidth: 280 }}).addTo(grp);
+                            }});
+                            ptsLayerMap[p.fid] = grp;
+
+                            const icon = L.divIcon({{
+                                className: '',
+                                html: `<div id="badge_${{p.fid}}" class="pol-badge-circle">${{p.badge}}</div>`,
+                                iconSize: [0, 0],
+                                iconAnchor: [0, 0]
+                            }});
+
+                            const mk = L.marker([p.lat, p.lon], {{ icon: icon, zIndexOffset: 500 }}).addTo(map);
+                            mk.on('click', function(e) {{
+                                L.DomEvent.stopPropagation(e);
+                                togglePoligono(p.fid);
+                            }});
+                        }});
+
+                        setTimeout(function() {{
+                            poligonosData.forEach(function(p) {{
+                                const el = document.getElementById('badge_' + p.fid);
+                                if (el) badgeElMap[p.fid] = el;
+                            }});
+                        }}, 50);
+
+                        function togglePoligono(fid) {{
+                            if (activoFid && ptsLayerMap[activoFid]) {{
+                                map.removeLayer(ptsLayerMap[activoFid]);
+                                if (badgeElMap[activoFid]) badgeElMap[activoFid].classList.remove('pol-badge-active');
+                                if (polLayerMap[activoFid]) polLayerMap[activoFid].setStyle({{ weight: 1.6, fillOpacity: 0.24 }});
+                            }}
+
+                            if (!fid || activoFid === fid) {{
+                                activoFid = null;
+                                document.getElementById('btnResetPts').style.display = 'none';
+                                return;
+                            }}
+
+                            activoFid = fid;
+                            if (ptsLayerMap[fid]) {{
+                                map.addLayer(ptsLayerMap[fid]);
+                            }}
+                            if (badgeElMap[fid]) {{
+                                badgeElMap[fid].classList.add('pol-badge-active');
+                            }}
+                            if (polLayerMap[fid]) {{
+                                polLayerMap[fid].setStyle({{ weight: 3, fillOpacity: 0.42 }});
+                            }}
+                            document.getElementById('btnResetPts').style.display = 'block';
+                        }}
+                    </script>
+                </body>
+                </html>
+                """
+
+                _components_html(mapa_html_cliente, height=320, scrolling=False)
+                st.caption("Haz clic sobre cualquier círculo o polígono para mostrar/ocultar sus puntos sin recargar la página.")
 
         with col_graf_h:
             with st.container(border=True):
@@ -2441,6 +2473,7 @@ with tab_principal:
                     """,
                     unsafe_allow_html=True,
                 )
+
 
     # ==============================================================================
     # SECCIÓN 9: LISTADO GENERAL DE INSTALACIONES (BUSCADOR ARRIBA PARA QUE EL MAPA LO LEA)
