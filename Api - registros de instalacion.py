@@ -2589,7 +2589,7 @@ with tab_principal:
                     """,
                     unsafe_allow_html=True,
                 )
-```[cite: 1, 8, 9]
+
 
 # ------------------------------------------------------------------------------
 # SECCIÓN 9.2 PESTAÑA: SEGUIMIENTO DIARIO DE RUTAS E INSTALADORES
