@@ -2192,20 +2192,33 @@ with tab_principal:
                     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
                     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
                     <style>
-                        html, body, #map {{
+                        html, body {{
                             margin: 0; padding: 0; width: 100%; height: 100%;
                             background: {THEME["card_bg"]};
                         }}
+                        #map {{
+                            width: 100%; height: 100%;
+                            background: {THEME["card_bg"]};
+                        }}
+                        .map-fullscreen {{
+                            position: fixed !important;
+                            top: 0 !important;
+                            left: 0 !important;
+                            width: 100vw !important;
+                            height: 100vh !important;
+                            z-index: 99999 !important;
+                        }}
                         .leaflet-control-attribution {{ display: none !important; }}
                         .pol-badge-circle {{
+                            box-sizing: border-box;
                             background-color: {badge_bg};
                             color: #ffffff;
                             border: 2.5px solid {badge_border};
-                            border-radius: 999px;
-                            min-width: 34px;
-                            height: 34px;
-                            padding: 0 7px;
-                            display: inline-flex;
+                            border-radius: 50%;
+                            width: 38px;
+                            height: 38px;
+                            padding: 0;
+                            display: flex;
                             align-items: center;
                             justify-content: center;
                             font-family: sans-serif;
@@ -2225,11 +2238,31 @@ with tab_principal:
                             background-color: #0284c7 !important;
                             transform: translate(-50%, -50%) scale(1.15);
                         }}
+                        .btn-fullscreen-map {{
+                            position: absolute;
+                            top: 10px;
+                            right: 10px;
+                            z-index: 100000;
+                            width: 30px;
+                            height: 30px;
+                            background: {THEME["card_bg"]};
+                            color: {THEME["text"]};
+                            border: 1px solid {THEME["border"]};
+                            border-radius: 6px;
+                            font-family: sans-serif;
+                            font-size: 14px;
+                            font-weight: 700;
+                            display: flex;
+                            align-items: center;
+                            justify-content: center;
+                            cursor: pointer;
+                            box-shadow: 0 2px 6px rgba(0,0,0,0.25);
+                        }}
                         .btn-reset-pts {{
                             position: absolute;
                             bottom: 10px;
                             left: 10px;
-                            z-index: 999;
+                            z-index: 100000;
                             background: {THEME["card_bg"]};
                             color: {THEME["text"]};
                             border: 1px solid {THEME["border"]};
@@ -2251,7 +2284,8 @@ with tab_principal:
                 </head>
                 <body>
                     <div id="map"></div>
-                    <button id="btnResetPts" class="btn-reset-pts" onclick="togglePoligono(null)">
+                    <button id="btnFsMap" class="btn-fullscreen-map" title="Ampliar mapa" onclick="toggleFullscreenMap()">⛶</button>
+                    <button id="btnResetPts" class="btn-reset-pts" onclick="togglePoligono(null, null)">
                         ✖ Ocultar puntos
                     </button>
                     <script>
@@ -2264,11 +2298,29 @@ with tab_principal:
 
                         ({ "false" if ES_OSCURO else "true" }) ? baseOsm.addTo(map) : baseDark.addTo(map);
 
+                        let isFs = false;
+                        function toggleFullscreenMap() {{
+                            const mapEl = document.getElementById('map');
+                            const btnFs = document.getElementById('btnFsMap');
+                            isFs = !isFs;
+                            if (isFs) {{
+                                mapEl.classList.add('map-fullscreen');
+                                btnFs.innerHTML = '✕';
+                                btnFs.title = 'Salir de pantalla completa';
+                            }} else {{
+                                mapEl.classList.remove('map-fullscreen');
+                                btnFs.innerHTML = '⛶';
+                                btnFs.title = 'Ampliar mapa';
+                            }}
+                            setTimeout(function() {{ map.invalidateSize(); }}, 100);
+                        }}
+
                         const polGeojson = {gdf_geojson_clean};
                         const colGeojson = {colonias_geojson_clean};
                         const poligonosData = {_json.dumps(poligonos_js)};
 
                         const polLayerMap = {{}};
+                        const polPopupMap = {{}};
                         const ptsExtLayerMap = {{}};
                         const ptsMiaaLayerMap = {{}};
                         const badgeElMap = {{}};
@@ -2294,6 +2346,20 @@ with tab_principal:
                             return !isNaN(num) && String(raw).trim() !== '' ? String(Math.trunc(num)) : String(raw).trim();
                         }}
 
+                        function buildPolPopupHtml(props, fk) {{
+                            const p = props || {{}};
+                            const keys = ['fid', 'Sector_comercial', 'Col_atl', 'Distrito', 'NOM_ASEN', 'NOMBRE_COM', 'Sector', 'MR', 'Medidores', 'VIVTOT', 'POBTOT'];
+                            let rows = `<div style="font-size:11px;line-height:1.45;color:{THEME["popup_text"]};min-width:180px;">`;
+                            rows += `<b>Información del Polígono (FID ${{fk || ''}})</b><br>`;
+                            keys.forEach(function(k) {{
+                                if (p[k] !== undefined && p[k] !== null && String(p[k]).trim() !== '') {{
+                                    rows += `<b>${{k}}:</b> ${{p[k]}}<br>`;
+                                }}
+                            }});
+                            rows += `</div>`;
+                            return rows;
+                        }}
+
                         if (polGeojson) {{
                             L.geoJSON(polGeojson, {{
                                 style: function(feat) {{
@@ -2309,10 +2375,15 @@ with tab_principal:
                                 }},
                                 onEachFeature: function(feat, layer) {{
                                     const fk = extraerFid(feat.properties);
-                                    if (fk) polLayerMap[fk] = layer;
+                                    const popHtml = buildPolPopupHtml(feat.properties, fk);
+                                    layer.bindPopup(popHtml, {{ maxWidth: 300 }});
+                                    if (fk) {{
+                                        polLayerMap[fk] = layer;
+                                        polPopupMap[fk] = popHtml;
+                                    }}
                                     layer.on('click', function(e) {{
                                         L.DomEvent.stopPropagation(e);
-                                        if (fk && (ptsExtLayerMap[fk] || ptsMiaaLayerMap[fk])) togglePoligono(fk);
+                                        if (fk) togglePoligono(fk, e.latlng);
                                     }});
                                 }}
                             }}).addTo(fgPolMr);
@@ -2357,7 +2428,7 @@ with tab_principal:
                             const mk = L.marker([p.lat, p.lon], {{ icon: icon, zIndexOffset: 500 }}).addTo(fgBadges);
                             mk.on('click', function(e) {{
                                 L.DomEvent.stopPropagation(e);
-                                togglePoligono(p.fid);
+                                togglePoligono(p.fid, [p.lat, p.lon]);
                             }});
                         }});
 
@@ -2380,7 +2451,7 @@ with tab_principal:
                             }}
                         }}
 
-                        function togglePoligono(fid) {{
+                        function togglePoligono(fid, latlngPos) {{
                             if (activoFid) {{
                                 if (badgeElMap[activoFid]) badgeElMap[activoFid].classList.remove('pol-badge-active');
                                 if (polLayerMap[activoFid]) polLayerMap[activoFid].setStyle({{ weight: 1.6, fillOpacity: 0.24 }});
@@ -2396,7 +2467,15 @@ with tab_principal:
                             activoFid = fid;
                             renderPuntosActivos(fid);
                             if (badgeElMap[fid]) badgeElMap[fid].classList.add('pol-badge-active');
-                            if (polLayerMap[fid]) polLayerMap[fid].setStyle({{ weight: 3, fillOpacity: 0.42 }});
+                            if (polLayerMap[fid]) {{
+                                polLayerMap[fid].setStyle({{ weight: 3, fillOpacity: 0.42 }});
+                                if (polPopupMap[fid] && latlngPos) {{
+                                    L.popup({{ maxWidth: 300 }})
+                                        .setLatLng(latlngPos)
+                                        .setContent(polPopupMap[fid])
+                                        .openOn(map);
+                                }}
+                            }}
                             document.getElementById('btnResetPts').style.display = 'block';
                         }}
 
@@ -2510,6 +2589,7 @@ with tab_principal:
                     """,
                     unsafe_allow_html=True,
                 )
+```[cite: 1, 8, 9]
 
 # ------------------------------------------------------------------------------
 # SECCIÓN 9.2 PESTAÑA: SEGUIMIENTO DIARIO DE RUTAS E INSTALADORES
