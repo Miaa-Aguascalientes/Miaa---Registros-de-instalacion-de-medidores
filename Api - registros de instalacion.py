@@ -2015,6 +2015,17 @@ with tab_principal:
                     except Exception:
                         return s_id
 
+                def _obtener_meta_poligono(row_pol, cant_pts):
+                    for col_m in ["Medidores", "meta", "Meta", "META", "VIVTOT", "VIVTOT_2", "POBTOT"]:
+                        if col_m in row_pol.index and pd.notna(row_pol[col_m]):
+                            try:
+                                val_m = float(row_pol[col_m])
+                                if val_m > 0:
+                                    return val_m
+                            except Exception:
+                                pass
+                    return float(max(cant_pts, 1))
+
                 if (
                     not df_filtrado.empty
                     and "latitud" in df_filtrado.columns
@@ -2146,6 +2157,24 @@ with tab_principal:
                         _extraer_fid_prop(row) or str(idx)
                         for idx, row in gdf_mr_c.iterrows()
                     ]
+
+                    porc_lista = []
+                    color_porc_lista = []
+                    for _, r_p in gdf_mr_c.iterrows():
+                        fk_p = str(r_p["_fid_key"])
+                        cant_p = len(puntos_por_pol.get(fk_p, []))
+                        meta_p = _obtener_meta_poligono(r_p, cant_p)
+                        pct_p = round(min((cant_p / meta_p) * 100.0, 100.0), 1) if meta_p > 0 else 0.0
+                        porc_lista.append(pct_p)
+                        if pct_p >= 70.0:
+                            color_porc_lista.append("#22a05b")
+                        elif pct_p >= 35.0:
+                            color_porc_lista.append("#d69e2e")
+                        else:
+                            color_porc_lista.append("#e5534b")
+
+                    gdf_mr_c["porc_instalacion"] = porc_lista
+                    gdf_mr_c["_color_porc"] = color_porc_lista
                     gdf_geojson_clean = gdf_mr_c.drop(columns=["_fid_key"], errors="ignore").to_json()
 
                     for i_p, (_, r_p) in enumerate(gdf_mr_c.iterrows()):
@@ -2163,6 +2192,7 @@ with tab_principal:
                             "lat": float(pt_rep.y),
                             "lon": float(pt_rep.x),
                             "cant": cant_p,
+                            "porc": float(r_p["porc_instalacion"]),
                             "badge": _formato_badge_conteo(cant_p),
                             "color": paleta_poligonos[i_p % len(paleta_poligonos)],
                             "puntos": pts_p,
@@ -2401,6 +2431,7 @@ with tab_principal:
                         let activoFid = null;
 
                         const fgPolMr = L.layerGroup().addTo(map);
+                        const fgPorcInst = L.layerGroup();
                         const fgColonias = L.layerGroup();
                         const fgBadges = L.layerGroup().addTo(map);
                         const fgExtActivo = L.layerGroup().addTo(map);
@@ -2425,6 +2456,9 @@ with tab_principal:
                             const keys = ['fid', 'Sector_comercial', 'Col_atl', 'Distrito', 'NOM_ASEN', 'NOMBRE_COM', 'Sector', 'MR', 'Medidores', 'VIVTOT', 'POBTOT'];
                             let rows = `<div style="font-size:11px;line-height:1.45;color:{THEME["popup_text"]};min-width:180px;">`;
                             rows += `<b>Información del Polígono (FID ${{fk || ''}})</b><br>`;
+                            if (p.porc_instalacion !== undefined && p.porc_instalacion !== null) {{
+                                rows += `<b>% Instalación:</b> ${{p.porc_instalacion}}%<br>`;
+                            }}
                             keys.forEach(function(k) {{
                                 if (p[k] !== undefined && p[k] !== null && String(p[k]).trim() !== '') {{
                                     rows += `<b>${{k}}:</b> ${{p[k]}}<br>`;
@@ -2461,6 +2495,27 @@ with tab_principal:
                                     }});
                                 }}
                             }}).addTo(fgPolMr);
+
+                            L.geoJSON(polGeojson, {{
+                                style: function(feat) {{
+                                    const p = feat.properties || {{}};
+                                    return {{
+                                        fillColor: p._color_porc || '#e5534b',
+                                        color: '#1d4ed8',
+                                        weight: 1.8,
+                                        fillOpacity: 0.82
+                                    }};
+                                }},
+                                onEachFeature: function(feat, layer) {{
+                                    const fk = extraerFid(feat.properties);
+                                    const popHtml = buildPolPopupHtml(feat.properties, fk);
+                                    layer.bindPopup(popHtml, {{ maxWidth: 300 }});
+                                    layer.on('click', function(e) {{
+                                        L.DomEvent.stopPropagation(e);
+                                        if (fk) togglePoligono(fk, e.latlng);
+                                    }});
+                                }}
+                            }}).addTo(fgPorcInst);
                         }}
 
                         poligonosData.forEach(function(p) {{
@@ -2581,6 +2636,7 @@ with tab_principal:
                             }},
                             {{
                                 "Polígonos Instalación MR": fgPolMr,
+                                "Porcentaje de Instalación": fgPorcInst,
                                 "Polígonos de Colonias": fgColonias,
                                 "Conteo por Polígono": fgBadges,
                                 "Instalaciones Externo": fgExtActivo,
