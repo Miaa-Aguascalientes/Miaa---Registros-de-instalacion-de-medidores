@@ -1970,22 +1970,315 @@ with tab_principal:
                 key=f"dash_prin_cuadro_vs_reg_{THEME['modo']}",
             )
 
-    col_inf1, col_inf2 = st.columns([1, 1.6])
+    def _formato_badge_conteo(n):
+        n_int = int(n)
+        if n_int >= 1000:
+            val_k = round(n_int / 1000.0, 1)
+            txt_k = f"{val_k:.1f}".rstrip("0").rstrip(".")
+            return f"{txt_k}k"
+        return f"{n_int:,}"
 
-    with col_inf1:
+    def _extraer_fid_prop(props):
+        if not isinstance(props, dict):
+            return None
+        raw_id = props.get("fid", props.get("id"))
+        if raw_id is None or str(raw_id).strip() == "":
+            return None
+        s_id = str(raw_id).strip()
+        try:
+            return str(int(float(s_id)))
+        except Exception:
+            return s_id
+
+    def _obtener_meta_poligono(row_pol, cant_pts):
+        for col_m in ["Medidores", "meta", "Meta", "META", "VIVTOT", "VIVTOT_2", "POBTOT"]:
+            if col_m in row_pol.index and pd.notna(row_pol[col_m]):
+                try:
+                    val_m = float(row_pol[col_m])
+                    if val_m > 0:
+                        return val_m
+                except Exception:
+                    pass
+        return float(max(cant_pts, 1))
+
+    def _obtener_sector_poligono(row_pol):
+        for col_s in ["Sector", "sector", "Sector_comercial", "SECTOR"]:
+            if col_s in row_pol.index and pd.notna(row_pol[col_s]):
+                val_s = str(row_pol[col_s]).strip()
+                if val_s and val_s.lower() not in ("nan", "none"):
+                    return val_s
+        return "N/D"
+
+    if (
+        not df_filtrado.empty
+        and "latitud" in df_filtrado.columns
+        and "longitud" in df_filtrado.columns
+    ):
+        df_todos_coords = df_filtrado.dropna(subset=["latitud", "longitud"]).copy()
+    else:
+        df_todos_coords = df_filtrado.iloc[0:0].copy()
+
+    puntos_por_pol = {}
+    if gdf_poligonos_mr is not None and not gdf_poligonos_mr.empty:
+        gdf_mr_work = gdf_poligonos_mr.copy()
+        gdf_mr_work["_fid_key"] = [
+            _extraer_fid_prop(row) or str(idx)
+            for idx, row in gdf_mr_work.iterrows()
+        ]
+
+        if not df_todos_coords.empty:
+            gdf_pts = gpd.GeoDataFrame(
+                df_todos_coords,
+                geometry=[
+                    Point(float(lon_v), float(lat_v))
+                    for lat_v, lon_v in zip(
+                        df_todos_coords["latitud"].to_numpy(),
+                        df_todos_coords["longitud"].to_numpy(),
+                    )
+                ],
+                crs="EPSG:4326",
+            )
+            joined = gpd.sjoin(
+                gdf_pts,
+                gdf_mr_work[["_fid_key", "geometry"]],
+                how="inner",
+                predicate="within",
+            )
+            if not joined.empty:
+                fecha_s = (
+                    pd.to_datetime(df_todos_coords["fechaInstalacion"], errors="coerce")
+                    .dt.strftime("%d/%m/%Y")
+                    .fillna("")
+                    if "fechaInstalacion" in df_todos_coords.columns
+                    else pd.Series("", index=df_todos_coords.index)
+                )
+                nom_s = (
+                    df_todos_coords["nombreCliente"].fillna("").astype(str)
+                    if "nombreCliente" in df_todos_coords.columns
+                    else pd.Series("", index=df_todos_coords.index)
+                )
+                pred_s = (
+                    df_todos_coords["predio_viv"].fillna("").astype(str)
+                    if "predio_viv" in df_todos_coords.columns
+                    else pd.Series("", index=df_todos_coords.index)
+                )
+                dom_s = (
+                    df_todos_coords["domicilio"].fillna("").astype(str)
+                    if "domicilio" in df_todos_coords.columns
+                    else pd.Series("", index=df_todos_coords.index)
+                )
+                col_s = (
+                    df_todos_coords["colonia"].fillna("").astype(str)
+                    if "colonia" in df_todos_coords.columns
+                    else pd.Series("", index=df_todos_coords.index)
+                )
+                niv_s = (
+                    df_todos_coords["nivel"].fillna("").astype(str)
+                    if "nivel" in df_todos_coords.columns
+                    else pd.Series("", index=df_todos_coords.index)
+                )
+                col_ser = next(
+                    (c for c in ["serieMedidor", "serie"] if c in df_todos_coords.columns), None
+                )
+                ser_s = (
+                    df_todos_coords[col_ser].fillna("").astype(str)
+                    if col_ser
+                    else pd.Series("", index=df_todos_coords.index)
+                )
+                lug_s = (
+                    df_todos_coords["tipo_instalacion_nombre"].fillna("").astype(str)
+                    if "tipo_instalacion_nombre" in df_todos_coords.columns
+                    else pd.Series("", index=df_todos_coords.index)
+                )
+                ext_s = (
+                    df_todos_coords["usuarioExterno"].fillna(False).astype(bool)
+                    if "usuarioExterno" in df_todos_coords.columns
+                    else pd.Series(False, index=df_todos_coords.index)
+                )
+
+                for fk, grp in joined.groupby("_fid_key"):
+                    lista_pts = []
+                    for idx_pt in grp.index.unique():
+                        row_pt = df_todos_coords.loc[idx_pt]
+                        es_ext_v = bool(ext_s.loc[idx_pt])
+                        lista_pts.append({
+                            "lat": float(row_pt["latitud"]),
+                            "lon": float(row_pt["longitud"]),
+                            "ext": es_ext_v,
+                            "color": "#f59e0b" if es_ext_v else ("#d400ff" if ES_OSCURO else "#9333ea"),
+                            "nombre": str(nom_s.loc[idx_pt]),
+                            "predio": str(pred_s.loc[idx_pt]),
+                            "dom": str(dom_s.loc[idx_pt]),
+                            "col": str(col_s.loc[idx_pt]),
+                            "niv": str(niv_s.loc[idx_pt]),
+                            "ser": str(ser_s.loc[idx_pt]),
+                            "fec": str(fecha_s.loc[idx_pt]),
+                            "lug": str(lug_s.loc[idx_pt]),
+                        })
+                    puntos_por_pol[str(fk)] = lista_pts
+
+    resumen_sectores_items = []
+    poligonos_js = []
+
+    if gdf_poligonos_mr is not None and not gdf_poligonos_mr.empty:
+        paleta_poligonos = [
+            "#22c55e", "#3b82f6", "#f59e0b", "#ec4899", "#8b5cf6",
+            "#06b6d4", "#ef4444", "#84cc16", "#f97316", "#14b8a6",
+            "#a855f7", "#eab308", "#10b981", "#6366f1", "#f43f5e",
+            "#0ea5e9", "#d946ef", "#eab308", "#16a34a", "#2563eb",
+        ]
+        gdf_mr_c = gdf_poligonos_mr.copy()
+        gdf_mr_c["_fid_key"] = [
+            _extraer_fid_prop(row) or str(idx)
+            for idx, row in gdf_mr_c.iterrows()
+        ]
+
+        sector_lista = []
+        inst_lista = []
+        db_lista = []
+        porc_lista = []
+        color_porc_lista = []
+        sector_agg = {}
+
+        for _, r_p in gdf_mr_c.iterrows():
+            fk_p = str(r_p["_fid_key"])
+            cant_p = int(len(puntos_por_pol.get(fk_p, [])))
+            meta_p = int(round(_obtener_meta_poligono(r_p, cant_p)))
+            sec_p = _obtener_sector_poligono(r_p)
+            pct_p = round((cant_p / meta_p) * 100.0, 1) if meta_p > 0 else 0.0
+
+            sector_lista.append(sec_p)
+            inst_lista.append(cant_p)
+            db_lista.append(meta_p)
+            porc_lista.append(pct_p)
+
+            if pct_p >= 70.0:
+                color_porc_lista.append("#22a05b")
+            elif pct_p >= 35.0:
+                color_porc_lista.append("#d69e2e")
+            else:
+                color_porc_lista.append("#e5534b")
+
+            if sec_p not in sector_agg:
+                sector_agg[sec_p] = {"sector": sec_p, "db": 0, "inst": 0}
+            sector_agg[sec_p]["db"] += meta_p
+            sector_agg[sec_p]["inst"] += cant_p
+
+        gdf_mr_c["_sector_txt"] = sector_lista
+        gdf_mr_c["_med_instalados"] = inst_lista
+        gdf_mr_c["_med_db"] = db_lista
+        gdf_mr_c["porc_instalacion"] = porc_lista
+        gdf_mr_c["_color_porc"] = color_porc_lista
+        gdf_geojson_clean = gdf_mr_c.drop(columns=["_fid_key"], errors="ignore").to_json()
+
+        for sec_k, vals_s in sector_agg.items():
+            db_tot = int(vals_s["db"])
+            inst_tot = int(vals_s["inst"])
+            pct_s = round((inst_tot / db_tot) * 100.0, 1) if db_tot > 0 else 0.0
+            if pct_s >= 70.0:
+                col_s_bar = "#16a34a"
+            elif pct_s >= 40.0:
+                col_s_bar = "#d97706"
+            else:
+                col_s_bar = "#dc2626"
+            resumen_sectores_items.append({
+                "sector": sec_k,
+                "db": db_tot,
+                "inst": inst_tot,
+                "pct": pct_s,
+                "color": col_s_bar,
+            })
+        resumen_sectores_items.sort(key=lambda x: x["pct"], reverse=True)
+
+        for i_p, (_, r_p) in enumerate(gdf_mr_c.iterrows()):
+            geom_p = r_p.geometry
+            if geom_p is None or geom_p.is_empty:
+                continue
+            fk_p = str(r_p["_fid_key"])
+            pts_p = puntos_por_pol.get(fk_p, [])
+            cant_p = len(pts_p)
+            if cant_p <= 0:
+                continue
+            pt_rep = geom_p.representative_point()
+            poligonos_js.append({
+                "fid": fk_p,
+                "lat": float(pt_rep.y),
+                "lon": float(pt_rep.x),
+                "cant": cant_p,
+                "porc": float(r_p["porc_instalacion"]),
+                "badge": _formato_badge_conteo(cant_p),
+                "color": paleta_poligonos[i_p % len(paleta_poligonos)],
+                "puntos": pts_p,
+            })
+    else:
+        gdf_geojson_clean = "null"
+
+    if gdf_poligonos_mr is not None and not gdf_poligonos_mr.empty:
+        bounds = gdf_poligonos_mr.total_bounds
+        map_lon = float((bounds[0] + bounds[2]) / 2.0)
+        map_lat = float((bounds[1] + bounds[3]) / 2.0)
+    elif not df_todos_coords.empty:
+        map_lat = float(df_todos_coords["latitud"].mean())
+        map_lon = float(df_todos_coords["longitud"].mean())
+    else:
+        map_lat, map_lon = lat_centro, lon_centro
+
+    colonias_geojson_clean = (
+        gdf_colonias.to_json()
+        if gdf_colonias is not None and not gdf_colonias.empty
+        else "null"
+    )
+
+    col_res_sec, col_der_bloque = st.columns([1.05, 2.55])
+
+    with col_res_sec:
         with st.container(border=True):
             st.markdown(
-                "<p class='section-title'>Eficiencia por Colonia y Polígono</p>",
+                "<p class='section-title'>Resumen por Sector</p>",
                 unsafe_allow_html=True,
             )
-            if not df_eficiencia.empty:
-                st.dataframe(
-                    df_eficiencia, use_container_width=True, hide_index=True, height=330
+            if resumen_sectores_items:
+                filas_html = []
+                for item_s in resumen_sectores_items:
+                    pct_val = float(item_s["pct"])
+                    pct_bar = min(max(pct_val, 0.0), 100.0)
+                    col_b = item_s["color"]
+                    filas_html.append(
+                        f"""
+                        <div style="display:grid; grid-template-columns: 0.9fr 1fr 1fr 1.15fr; align-items:center; gap:6px; padding:7px 4px; border-bottom:1px solid {THEME["border"]}; font-size:11px;">
+                            <div style="display:flex; align-items:center; gap:6px; font-weight:700; color:{THEME["text"]};">
+                                <span style="width:8px; height:8px; border-radius:50%; background:{col_b}; display:inline-block; flex-shrink:0;"></span>
+                                <span>{item_s["sector"]}</span>
+                            </div>
+                            <div style="text-align:center; color:{THEME["text"]}; opacity:0.85;">{item_s["db"]:,}</div>
+                            <div style="text-align:center; font-weight:700; color:{THEME["text"]};">{item_s["inst"]:,}</div>
+                            <div style="text-align:right;">
+                                <div style="font-weight:700; color:{THEME["text"]}; font-size:10.5px; margin-bottom:2px;">{pct_val:.1f}%</div>
+                                <div style="width:100%; height:5px; border-radius:999px; background:rgba(148,163,184,0.25); overflow:hidden;">
+                                    <div style="width:{pct_bar}%; height:100%; border-radius:999px; background:{col_b};"></div>
+                                </div>
+                            </div>
+                        </div>
+                        """
+                    )
+                st.markdown(
+                    f"""
+                    <div style="display:grid; grid-template-columns: 0.9fr 1fr 1fr 1.15fr; gap:6px; padding:4px 4px 6px 4px; border-bottom:1px solid {THEME["border"]}; font-size:10.5px; font-weight:700; color:{THEME["text"]}; opacity:0.85;">
+                        <div>Sector</div>
+                        <div style="text-align:center;">Medidores (BD)</div>
+                        <div style="text-align:center;">Instalados (API)</div>
+                        <div style="text-align:right;">Avance</div>
+                    </div>
+                    <div style="max-height:282px; overflow-y:auto; padding-right:2px;">
+                        {"".join(filas_html)}
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
                 )
             else:
-                st.info("No se encontraron datos para los polígonos seleccionados.")
+                st.info("No hay información de sectores disponible.")
 
-    with col_inf2:
+    with col_der_bloque:
         col_map_h, col_graf_h = st.columns([2.2, 1])
 
         with col_map_h:
@@ -1993,238 +2286,6 @@ with tab_principal:
                 st.markdown(
                     "<p class='section-title'>Mapa de Instalaciones (Externo vs MIAA)</p>",
                     unsafe_allow_html=True,
-                )
-
-                def _formato_badge_conteo(n):
-                    n_int = int(n)
-                    if n_int >= 1000:
-                        val_k = round(n_int / 1000.0, 1)
-                        txt_k = f"{val_k:.1f}".rstrip("0").rstrip(".")
-                        return f"{txt_k}k"
-                    return f"{n_int:,}"
-
-                def _extraer_fid_prop(props):
-                    if not isinstance(props, dict):
-                        return None
-                    raw_id = props.get("fid", props.get("id"))
-                    if raw_id is None or str(raw_id).strip() == "":
-                        return None
-                    s_id = str(raw_id).strip()
-                    try:
-                        return str(int(float(s_id)))
-                    except Exception:
-                        return s_id
-
-                def _obtener_meta_poligono(row_pol, cant_pts):
-                    for col_m in ["Medidores", "meta", "Meta", "META", "VIVTOT", "VIVTOT_2", "POBTOT"]:
-                        if col_m in row_pol.index and pd.notna(row_pol[col_m]):
-                            try:
-                                val_m = float(row_pol[col_m])
-                                if val_m > 0:
-                                    return val_m
-                            except Exception:
-                                pass
-                    return float(max(cant_pts, 1))
-
-                def _obtener_sector_poligono(row_pol):
-                    for col_s in ["Sector", "sector", "Sector_comercial", "SECTOR"]:
-                        if col_s in row_pol.index and pd.notna(row_pol[col_s]):
-                            val_s = str(row_pol[col_s]).strip()
-                            if val_s and val_s.lower() not in ("nan", "none"):
-                                return val_s
-                    return "N/D"
-
-                if (
-                    not df_filtrado.empty
-                    and "latitud" in df_filtrado.columns
-                    and "longitud" in df_filtrado.columns
-                ):
-                    df_todos_coords = df_filtrado.dropna(subset=["latitud", "longitud"]).copy()
-                else:
-                    df_todos_coords = df_filtrado.iloc[0:0].copy()
-
-                puntos_por_pol = {}
-                if gdf_poligonos_mr is not None and not gdf_poligonos_mr.empty:
-                    gdf_mr_work = gdf_poligonos_mr.copy()
-                    gdf_mr_work["_fid_key"] = [
-                        _extraer_fid_prop(row) or str(idx)
-                        for idx, row in gdf_mr_work.iterrows()
-                    ]
-
-                    if not df_todos_coords.empty:
-                        gdf_pts = gpd.GeoDataFrame(
-                            df_todos_coords,
-                            geometry=[
-                                Point(float(lon_v), float(lat_v))
-                                for lat_v, lon_v in zip(
-                                    df_todos_coords["latitud"].to_numpy(),
-                                    df_todos_coords["longitud"].to_numpy(),
-                                )
-                            ],
-                            crs="EPSG:4326",
-                        )
-                        joined = gpd.sjoin(
-                            gdf_pts,
-                            gdf_mr_work[["_fid_key", "geometry"]],
-                            how="inner",
-                            predicate="within",
-                        )
-                        if not joined.empty:
-                            fecha_s = (
-                                pd.to_datetime(df_todos_coords["fechaInstalacion"], errors="coerce")
-                                .dt.strftime("%d/%m/%Y")
-                                .fillna("")
-                                if "fechaInstalacion" in df_todos_coords.columns
-                                else pd.Series("", index=df_todos_coords.index)
-                            )
-                            nom_s = (
-                                df_todos_coords["nombreCliente"].fillna("").astype(str)
-                                if "nombreCliente" in df_todos_coords.columns
-                                else pd.Series("", index=df_todos_coords.index)
-                            )
-                            pred_s = (
-                                df_todos_coords["predio_viv"].fillna("").astype(str)
-                                if "predio_viv" in df_todos_coords.columns
-                                else pd.Series("", index=df_todos_coords.index)
-                            )
-                            dom_s = (
-                                df_todos_coords["domicilio"].fillna("").astype(str)
-                                if "domicilio" in df_todos_coords.columns
-                                else pd.Series("", index=df_todos_coords.index)
-                            )
-                            col_s = (
-                                df_todos_coords["colonia"].fillna("").astype(str)
-                                if "colonia" in df_todos_coords.columns
-                                else pd.Series("", index=df_todos_coords.index)
-                            )
-                            niv_s = (
-                                df_todos_coords["nivel"].fillna("").astype(str)
-                                if "nivel" in df_todos_coords.columns
-                                else pd.Series("", index=df_todos_coords.index)
-                            )
-                            col_ser = next(
-                                (c for c in ["serieMedidor", "serie"] if c in df_todos_coords.columns), None
-                            )
-                            ser_s = (
-                                df_todos_coords[col_ser].fillna("").astype(str)
-                                if col_ser
-                                else pd.Series("", index=df_todos_coords.index)
-                            )
-                            lug_s = (
-                                df_todos_coords["tipo_instalacion_nombre"].fillna("").astype(str)
-                                if "tipo_instalacion_nombre" in df_todos_coords.columns
-                                else pd.Series("", index=df_todos_coords.index)
-                            )
-                            ext_s = (
-                                df_todos_coords["usuarioExterno"].fillna(False).astype(bool)
-                                if "usuarioExterno" in df_todos_coords.columns
-                                else pd.Series(False, index=df_todos_coords.index)
-                            )
-
-                            for fk, grp in joined.groupby("_fid_key"):
-                                lista_pts = []
-                                for idx_pt in grp.index.unique():
-                                    row_pt = df_todos_coords.loc[idx_pt]
-                                    es_ext_v = bool(ext_s.loc[idx_pt])
-                                    lista_pts.append({
-                                        "lat": float(row_pt["latitud"]),
-                                        "lon": float(row_pt["longitud"]),
-                                        "ext": es_ext_v,
-                                        "color": "#f59e0b" if es_ext_v else ("#d400ff" if ES_OSCURO else "#9333ea"),
-                                        "nombre": str(nom_s.loc[idx_pt]),
-                                        "predio": str(pred_s.loc[idx_pt]),
-                                        "dom": str(dom_s.loc[idx_pt]),
-                                        "col": str(col_s.loc[idx_pt]),
-                                        "niv": str(niv_s.loc[idx_pt]),
-                                        "ser": str(ser_s.loc[idx_pt]),
-                                        "fec": str(fecha_s.loc[idx_pt]),
-                                        "lug": str(lug_s.loc[idx_pt]),
-                                    })
-                                puntos_por_pol[str(fk)] = lista_pts
-
-                if gdf_poligonos_mr is not None and not gdf_poligonos_mr.empty:
-                    bounds = gdf_poligonos_mr.total_bounds
-                    map_lon = float((bounds[0] + bounds[2]) / 2.0)
-                    map_lat = float((bounds[1] + bounds[3]) / 2.0)
-                elif not df_todos_coords.empty:
-                    map_lat = float(df_todos_coords["latitud"].mean())
-                    map_lon = float(df_todos_coords["longitud"].mean())
-                else:
-                    map_lat, map_lon = lat_centro, lon_centro
-
-                poligonos_js = []
-                if gdf_poligonos_mr is not None and not gdf_poligonos_mr.empty:
-                    paleta_poligonos = [
-                        "#22c55e", "#3b82f6", "#f59e0b", "#ec4899", "#8b5cf6",
-                        "#06b6d4", "#ef4444", "#84cc16", "#f97316", "#14b8a6",
-                        "#a855f7", "#eab308", "#10b981", "#6366f1", "#f43f5e",
-                        "#0ea5e9", "#d946ef", "#eab308", "#16a34a", "#2563eb",
-                    ]
-                    gdf_mr_c = gdf_poligonos_mr.copy()
-                    gdf_mr_c["_fid_key"] = [
-                        _extraer_fid_prop(row) or str(idx)
-                        for idx, row in gdf_mr_c.iterrows()
-                    ]
-
-                    sector_lista = []
-                    inst_lista = []
-                    db_lista = []
-                    porc_lista = []
-                    color_porc_lista = []
-
-                    for _, r_p in gdf_mr_c.iterrows():
-                        fk_p = str(r_p["_fid_key"])
-                        cant_p = int(len(puntos_por_pol.get(fk_p, [])))
-                        meta_p = int(round(_obtener_meta_poligono(r_p, cant_p)))
-                        sec_p = _obtener_sector_poligono(r_p)
-                        pct_p = round((cant_p / meta_p) * 100.0, 1) if meta_p > 0 else 0.0
-
-                        sector_lista.append(sec_p)
-                        inst_lista.append(cant_p)
-                        db_lista.append(meta_p)
-                        porc_lista.append(pct_p)
-
-                        if pct_p >= 70.0:
-                            color_porc_lista.append("#22a05b")
-                        elif pct_p >= 35.0:
-                            color_porc_lista.append("#d69e2e")
-                        else:
-                            color_porc_lista.append("#e5534b")
-
-                    gdf_mr_c["_sector_txt"] = sector_lista
-                    gdf_mr_c["_med_instalados"] = inst_lista
-                    gdf_mr_c["_med_db"] = db_lista
-                    gdf_mr_c["porc_instalacion"] = porc_lista
-                    gdf_mr_c["_color_porc"] = color_porc_lista
-                    gdf_geojson_clean = gdf_mr_c.drop(columns=["_fid_key"], errors="ignore").to_json()
-
-                    for i_p, (_, r_p) in enumerate(gdf_mr_c.iterrows()):
-                        geom_p = r_p.geometry
-                        if geom_p is None or geom_p.is_empty:
-                            continue
-                        fk_p = str(r_p["_fid_key"])
-                        pts_p = puntos_por_pol.get(fk_p, [])
-                        cant_p = len(pts_p)
-                        if cant_p <= 0:
-                            continue
-                        pt_rep = geom_p.representative_point()
-                        poligonos_js.append({
-                            "fid": fk_p,
-                            "lat": float(pt_rep.y),
-                            "lon": float(pt_rep.x),
-                            "cant": cant_p,
-                            "porc": float(r_p["porc_instalacion"]),
-                            "badge": _formato_badge_conteo(cant_p),
-                            "color": paleta_poligonos[i_p % len(paleta_poligonos)],
-                            "puntos": pts_p,
-                        })
-                else:
-                    gdf_geojson_clean = "null"
-
-                colonias_geojson_clean = (
-                    gdf_colonias.to_json()
-                    if gdf_colonias is not None and not gdf_colonias.empty
-                    else "null"
                 )
 
                 api_key = "cb1_26ji_1_864817f3cb73c0bdbe0daccd"
@@ -2760,6 +2821,19 @@ with tab_principal:
                     unsafe_allow_html=True,
                 )
 
+    st.markdown("<div style='margin-top: 8px;'></div>", unsafe_allow_html=True)
+
+    with st.container(border=True):
+        st.markdown(
+            "<p class='section-title'>Eficiencia por Colonia y Polígono</p>",
+            unsafe_allow_html=True,
+        )
+        if not df_eficiencia.empty:
+            st.dataframe(
+                df_eficiencia, use_container_width=True, hide_index=True, height=330
+            )
+        else:
+            st.info("No se encontraron datos para los polígonos seleccionados.")
 # ------------------------------------------------------------------------------
 # SECCIÓN 9.2 PESTAÑA: SEGUIMIENTO DIARIO DE RUTAS E INSTALADORES
 # ------------------------------------------------------------------------------
