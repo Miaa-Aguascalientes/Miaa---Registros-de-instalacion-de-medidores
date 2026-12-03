@@ -1818,6 +1818,14 @@ with tab_principal:
         except Exception:
             return s_id
 
+    def _val_limpio_prop(props, keys, default="N/D"):
+        if not isinstance(props, dict):
+            return default
+        for k in keys:
+            if k in props and props[k] is not None and str(props[k]).strip() != "":
+                return props[k]
+        return default
+
     @st.cache_data(show_spinner=False)
     def _preparar_estado_personal(
         firma_df,
@@ -2120,7 +2128,7 @@ with tab_principal:
                 gdf_mr_c["_med_db"] = db_lista
                 gdf_mr_c["porc_instalacion"] = porc_lista
                 gdf_mr_c["_color_porc"] = color_porc_lista
-                gdf_geojson_str = gdf_mr_c.drop(columns=["_fid_key"], errors="ignore").to_json()
+                gdf_geojson_str = gdf_mr_c.drop(columns=["_fid_key", "geom"], errors="ignore").to_json()
 
                 for i_p, (_, r_p) in enumerate(gdf_mr_c.iterrows()):
                     geom_p = r_p.geometry
@@ -2254,6 +2262,35 @@ with tab_principal:
                         background-color: {_theme_snap["popup_bg"]} !important;
                         color: {_theme_snap["popup_text"]} !important;
                         border: 1px solid {_theme_snap["popup_border"]} !important;
+                    }}
+                    .pol-popup-grid {{
+                        font-size: 11px;
+                        line-height: 1.38;
+                        color: {_theme_snap["popup_text"]};
+                        min-width: 215px;
+                        max-height: 240px;
+                        overflow-y: auto;
+                    }}
+                    .pol-popup-title {{
+                        font-size: 12px;
+                        font-weight: 700;
+                        margin-bottom: 5px;
+                        padding-bottom: 3px;
+                        border-bottom: 1px solid {_theme_snap["popup_border"]};
+                    }}
+                    .pol-popup-row {{
+                        display: flex;
+                        justify-content: space-between;
+                        gap: 10px;
+                        padding: 1.5px 0;
+                    }}
+                    .pol-popup-k {{
+                        font-weight: 600;
+                        opacity: 0.85;
+                    }}
+                    .pol-popup-v {{
+                        font-weight: 700;
+                        text-align: right;
                     }}
                 </style>
             </head>
@@ -2393,20 +2430,72 @@ with tab_principal:
                         return !isNaN(num) && String(raw).trim() !== '' ? String(Math.trunc(num)) : String(raw).trim();
                     }}
 
-                    function buildPorcPopupHtml(props, fk) {{
+                    function pickCampo(props, candidates) {{
+                        if (!props) return 'N/D';
+                        for (const k of candidates) {{
+                            if (props[k] !== undefined && props[k] !== null && String(props[k]).trim() !== '') {{
+                                return String(props[k]);
+                            }}
+                        }}
+                        return 'N/D';
+                    }}
+
+                    function filaPopup(etiqueta, valor) {{
+                        return `<div class="pol-popup-row"><span class="pol-popup-k">${{etiqueta}}:</span><span class="pol-popup-v">${{valor}}</span></div>`;
+                    }}
+
+                    function buildPoligonoPopupHtml(props, fk, tituloCabecera) {{
                         const p = props || {{}};
-                        const fidVal = fk || (p.fid !== undefined ? p.fid : '');
-                        const secVal = p._sector_txt || 'N/D';
-                        const instVal = p._med_instalados !== undefined ? p._med_instalados : 0;
-                        const dbVal = p._med_db !== undefined ? p._med_db : 0;
+                        const idVal = pickCampo(p, ['id']);
+                        const fidVal = fk || pickCampo(p, ['fid']);
+                        const cvegeoVal = pickCampo(p, ['CVEGEO', 'cvegeo']);
+                        const cpVal = pickCampo(p, ['CP', 'cp']);
+                        const fechaActVal = pickCampo(p, ['FECHA_ACT', 'fecha_act']);
+                        const nomAsenVal = pickCampo(p, ['NOM_ASEN', 'nom_asen']);
+                        const tipoVal = pickCampo(p, ['TIPO', 'tipo']);
+                        const nombreComVal = pickCampo(p, ['NOMBRE_COM', 'nombre_com']);
+                        const sectorVal = pickCampo(p, ['Sector', 'sector']);
+                        const distritoVal = pickCampo(p, ['Distrito', 'distrito']);
+                        const colAtlVal = pickCampo(p, ['Col_atl', 'col_atl', 'Colonia_ATL']);
+                        const usuarioVal = pickCampo(p, ['USUARIO', 'usuario']);
+                        const pobtotVal = pickCampo(p, ['POBTOT', 'pobtot']);
+                        const vivtotVal = pickCampo(p, ['VIVTOT', 'vivtot']);
+                        const vivtot2Val = pickCampo(p, ['VIVTOT_2', 'vivtot_2']);
+                        const mrVal = pickCampo(p, ['MR', 'mr']);
+                        const secComVal = pickCampo(p, ['Sector_comercial', 'sector_comercial', '_sector_txt']);
+                        const ordenInstVal = pickCampo(p, ['Orden_inst', 'orden_inst']);
+                        const medidoresVal = pickCampo(p, ['Medidores', 'medidores', '_med_db']);
+                        const areaKm2Val = pickCampo(p, ['area_km2', 'AREA_KM2']);
+                        const verticeVal = pickCampo(p, ['vertex', 'VERTEX']);
+                        const instApiVal = p._med_instalados !== undefined ? p._med_instalados : 0;
                         const pctVal = p.porc_instalacion !== undefined ? p.porc_instalacion : 0;
+
                         return (
-                            `<div style="font-size:12px;line-height:1.45;color:{_theme_snap["popup_text"]};min-width:165px;">` +
-                            `<b>Polígono FID: ${{fidVal}}</b><br>` +
-                            `Sector: ${{secVal}}<br>` +
-                            `Medidores Instalados: ${{instVal}}<br>` +
-                            `Medidores DB: ${{dbVal}}<br>` +
-                            `Avance: ${{pctVal}}%` +
+                            `<div class="pol-popup-grid">` +
+                            `<div class="pol-popup-title">${{tituloCabecera}} (FID: ${{fidVal}})</div>` +
+                            filaPopup('id', idVal) +
+                            filaPopup('fid', fidVal) +
+                            filaPopup('CVEGEO', cvegeoVal) +
+                            filaPopup('CP', cpVal) +
+                            filaPopup('FECHA_ACT', fechaActVal) +
+                            filaPopup('NOM_ASEN', nomAsenVal) +
+                            filaPopup('TIPO', tipoVal) +
+                            filaPopup('NOMBRE_COM', nombreComVal) +
+                            filaPopup('Sector', sectorVal) +
+                            filaPopup('Distrito', distritoVal) +
+                            filaPopup('Col_atl', colAtlVal) +
+                            filaPopup('USUARIO', usuarioVal) +
+                            filaPopup('POBTOT', pobtotVal) +
+                            filaPopup('VIVTOT', vivtotVal) +
+                            filaPopup('VIVTOT_2', vivtot2Val) +
+                            filaPopup('MR', mrVal) +
+                            filaPopup('Sector_comercial', secComVal) +
+                            filaPopup('Orden_inst', ordenInstVal) +
+                            filaPopup('Medidores', medidoresVal) +
+                            filaPopup('area_km2', areaKm2Val) +
+                            filaPopup('vertex', verticeVal) +
+                            filaPopup('Instalados (API)', instApiVal) +
+                            filaPopup('Avance', `${{pctVal}}%`) +
                             `</div>`
                         );
                     }}
@@ -2426,12 +2515,12 @@ with tab_principal:
                             }},
                             onEachFeature: function(feat, layer) {{
                                 const fk = extraerFid(feat.properties);
-                                const popHtml = buildPorcPopupHtml(feat.properties, fk);
+                                const popHtml = buildPoligonoPopupHtml(feat.properties, fk, 'Polígono Instalación MR');
                                 if (fk) {{
                                     polLayerMap[fk] = layer;
                                     polPopupMap[fk] = popHtml;
                                 }}
-                                layer.bindPopup(popHtml, {{ maxWidth: 260 }});
+                                layer.bindPopup(popHtml, {{ maxWidth: 310 }});
                                 layer.on('click', function(e) {{
                                     L.DomEvent.stopPropagation(e);
                                     if (fk) togglePoligono(fk, e.latlng, false);
@@ -2451,8 +2540,8 @@ with tab_principal:
                             }},
                             onEachFeature: function(feat, layer) {{
                                 const fk = extraerFid(feat.properties);
-                                const popHtml = buildPorcPopupHtml(feat.properties, fk);
-                                layer.bindPopup(popHtml, {{ maxWidth: 260 }});
+                                const popHtml = buildPoligonoPopupHtml(feat.properties, fk, 'Polígono Instalado');
+                                layer.bindPopup(popHtml, {{ maxWidth: 310 }});
                                 layer.on('click', function(e) {{
                                     L.DomEvent.stopPropagation(e);
                                     if (fk) togglePoligono(fk, e.latlng, true);
@@ -2566,7 +2655,7 @@ with tab_principal:
                             polLayerMap[fid].setStyle({{ weight: 3, fillOpacity: 0.42 }});
                             if (polPopupMap[fid] && latlngPos) {{
                                 if (openPopupManual) {{
-                                    L.popup({{ maxWidth: 260 }})
+                                    L.popup({{ maxWidth: 310 }})
                                         .setLatLng(latlngPos)
                                         .setContent(polPopupMap[fid])
                                         .openOn(map);
