@@ -1987,24 +1987,107 @@ with tab_principal:
 
         with col_map_h:
             with st.container(border=True):
-                st.markdown(
-                    "<p class='section-title'>Mapa de Instalaciones (Externo vs MIAA)</p>",
-                    unsafe_allow_html=True,
-                )
+                if "poligono_activo_mapa" not in st.session_state:
+                    st.session_state["poligono_activo_mapa"] = None
 
-                df_fuente_mapa = df_filtrado
+                def _formato_badge_conteo(n):
+                    n_int = int(n)
+                    if n_int >= 1000:
+                        val_k = round(n_int / 1000.0, 1)
+                        txt_k = f"{val_k:.1f}".rstrip("0").rstrip(".")
+                        return f"{txt_k}k"
+                    return f"{n_int:,}"
+
+                def _extraer_fid_prop(props):
+                    if not isinstance(props, dict):
+                        return None
+                    raw_id = props.get("fid", props.get("id"))
+                    if raw_id is None or str(raw_id).strip() == "":
+                        return None
+                    s_id = str(raw_id).strip()
+                    try:
+                        return str(int(float(s_id)))
+                    except Exception:
+                        return s_id
+
+                col_mh_tit, col_mh_btn = st.columns([3.2, 1.3])
+                with col_mh_tit:
+                    titulo_mapa_act = (
+                        f"Mapa de Instalaciones — Polígono FID {st.session_state['poligono_activo_mapa']}"
+                        if st.session_state["poligono_activo_mapa"]
+                        else "Mapa de Instalaciones (Externo vs MIAA)"
+                    )
+                    st.markdown(
+                        f"<p class='section-title'>{titulo_mapa_act}</p>",
+                        unsafe_allow_html=True,
+                    )
+                with col_mh_btn:
+                    if st.session_state["poligono_activo_mapa"] is not None:
+                        if st.button("✖ Ver todos", key="btn_limpiar_pol_mapa", use_container_width=True):
+                            st.session_state["poligono_activo_mapa"] = None
+                            st.rerun()
+
                 if (
-                    not df_fuente_mapa.empty
-                    and "latitud" in df_fuente_mapa.columns
-                    and "longitud" in df_fuente_mapa.columns
+                    not df_filtrado.empty
+                    and "latitud" in df_filtrado.columns
+                    and "longitud" in df_filtrado.columns
                 ):
-                    df_mapa_valido = df_fuente_mapa.dropna(subset=["latitud", "longitud"])
+                    df_todos_coords = df_filtrado.dropna(subset=["latitud", "longitud"]).copy()
                 else:
-                    df_mapa_valido = df_fuente_mapa.iloc[0:0]
+                    df_todos_coords = df_filtrado.iloc[0:0].copy()
+
+                conteo_puntos_pol = {}
+                indices_por_pol = {}
+
+                if gdf_poligonos_mr is not None and not gdf_poligonos_mr.empty:
+                    gdf_mr_work = gdf_poligonos_mr.copy()
+                    gdf_mr_work["_fid_key"] = [
+                        _extraer_fid_prop(row) or str(idx)
+                        for idx, row in gdf_mr_work.iterrows()
+                    ]
+
+                    if not df_todos_coords.empty:
+                        gdf_pts = gpd.GeoDataFrame(
+                            df_todos_coords,
+                            geometry=[
+                                Point(float(lon_v), float(lat_v))
+                                for lat_v, lon_v in zip(
+                                    df_todos_coords["latitud"].to_numpy(),
+                                    df_todos_coords["longitud"].to_numpy(),
+                                )
+                            ],
+                            crs="EPSG:4326",
+                        )
+                        joined = gpd.sjoin(
+                            gdf_pts,
+                            gdf_mr_work[["_fid_key", "geometry"]],
+                            how="inner",
+                            predicate="within",
+                        )
+                        if not joined.empty:
+                            for fk, grp in joined.groupby("_fid_key"):
+                                idxs_unicos = grp.index.unique().tolist()
+                                indices_por_pol[str(fk)] = idxs_unicos
+                                conteo_puntos_pol[str(fk)] = len(idxs_unicos)
+
+                pol_sel_actual = st.session_state.get("poligono_activo_mapa")
+                if pol_sel_actual is not None:
+                    idxs_pol = indices_por_pol.get(str(pol_sel_actual), [])
+                    df_mapa_valido = (
+                        df_todos_coords.loc[idxs_pol]
+                        if idxs_pol
+                        else df_todos_coords.iloc[0:0]
+                    )
+                else:
+                    df_mapa_valido = df_todos_coords.iloc[0:0]
 
                 if not df_mapa_valido.empty:
                     map_lat = float(df_mapa_valido["latitud"].mean())
                     map_lon = float(df_mapa_valido["longitud"].mean())
+                elif gdf_poligonos_mr is not None and not gdf_poligonos_mr.empty:
+                    bounds = gdf_poligonos_mr.total_bounds
+                    map_lon = float((bounds[0] + bounds[2]) / 2.0)
+                    map_lat = float((bounds[1] + bounds[3]) / 2.0)
                 else:
                     map_lat, map_lon = lat_centro, lon_centro
 
@@ -2041,21 +2124,30 @@ with tab_principal:
                         paleta_poligonos[i % len(paleta_poligonos)]
                         for i in range(len(gdf_mr_colores))
                     ]
+                    gdf_mr_colores["_fid_key"] = [
+                        _extraer_fid_prop(row) or str(idx)
+                        for idx, row in gdf_mr_colores.iterrows()
+                    ]
+
+                    def _estilo_poligono(feat):
+                        fk = str(feat["properties"].get("_fid_key", ""))
+                        es_sel = pol_sel_actual is not None and fk == str(pol_sel_actual)
+                        return {
+                            "fillColor": feat["properties"].get("_color_pol", AZUL_TEXTO),
+                            "color": "#ef4444" if es_sel else THEME["pol_line"],
+                            "weight": 3.2 if es_sel else 1.8,
+                            "fillOpacity": 0.42 if es_sel else (0.14 if pol_sel_actual else 0.25),
+                        }
 
                     folium.GeoJson(
                         gdf_mr_colores,
                         name="Polígonos Instalación MR",
-                        style_function=lambda feat: {
-                            "fillColor": feat["properties"].get("_color_pol", AZUL_TEXTO),
-                            "color": THEME["pol_line"],
-                            "weight": 1.6,
-                            "fillOpacity": 0.35,
-                        },
+                        style_function=_estilo_poligono,
                         highlight_function=lambda feat: {
                             "fillColor": feat["properties"].get("_color_pol", THEME["pol_hi_fill"]),
                             "color": THEME["pol_hi_line"],
-                            "weight": 2.5,
-                            "fillOpacity": 0.55,
+                            "weight": 2.8,
+                            "fillOpacity": 0.45,
                         },
                         tooltip=folium.GeoJsonTooltip(
                             fields=cols_tooltip_mr,
@@ -2067,7 +2159,55 @@ with tab_principal:
                             ),
                         ),
                     ).add_to(fg_poligonos_mr)
+
+                    fg_badges = folium.FeatureGroup(name="Conteo por Polígono", show=True)
+                    badge_bg = "#1e3a5f" if not ES_OSCURO else "#0f2942"
+                    badge_border = "#ffffff" if not ES_OSCURO else "#38bdf8"
+
+                    for idx_row, row_pol in gdf_mr_colores.iterrows():
+                        geom_p = row_pol.geometry
+                        if geom_p is None or geom_p.is_empty:
+                            continue
+                        fk_p = str(row_pol["_fid_key"])
+                        cant_p = int(conteo_puntos_pol.get(fk_p, 0))
+                        if cant_p <= 0:
+                            continue
+                        pt_rep = geom_p.representative_point()
+                        txt_badge = _formato_badge_conteo(cant_p)
+                        es_sel_b = pol_sel_actual is not None and fk_p == str(pol_sel_actual)
+                        borde_act = "#facc15" if es_sel_b else badge_border
+
+                        icon_badge = folium.DivIcon(
+                            html=f"""
+                            <div style="
+                                background-color: {badge_bg};
+                                color: #ffffff;
+                                border: 2.5px solid {borde_act};
+                                border-radius: 999px;
+                                min-width: 34px;
+                                height: 34px;
+                                padding: 0 7px;
+                                display: inline-flex;
+                                align-items: center;
+                                justify-content: center;
+                                font-size: 11px;
+                                font-weight: 800;
+                                box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35);
+                                white-space: nowrap;
+                                transform: translate(-50%, -50%);
+                            ">{txt_badge}</div>
+                            """,
+                            icon_size=(0, 0),
+                            icon_anchor=(0, 0),
+                        )
+                        folium.Marker(
+                            location=[float(pt_rep.y), float(pt_rep.x)],
+                            icon=icon_badge,
+                            tooltip=f"FID {fk_p}: {cant_p:,} instalaciones (clic en el polígono para ver)",
+                        ).add_to(fg_badges)
+
                     fg_poligonos_mr.add_to(mapa_miaa)
+                    fg_badges.add_to(mapa_miaa)
 
                 if gdf_colonias is not None and not gdf_colonias.empty:
                     fg_colonias = folium.FeatureGroup(
@@ -2180,11 +2320,11 @@ with tab_principal:
 
                         folium.CircleMarker(
                             location=[float(lat_v), float(lon_v)],
-                            radius=2.5,
+                            radius=3.5,
                             color=color_punto,
                             fill=True,
                             fill_color=color_punto,
-                            fill_opacity=0.75,
+                            fill_opacity=0.85,
                             popup=folium.Popup(info_popup, max_width=300),
                         ).add_to(target_fg)
 
@@ -2193,14 +2333,26 @@ with tab_principal:
 
                 folium.LayerControl(position="topleft").add_to(mapa_miaa)
 
-                mapa_key_dinamica = f"mapa_estatico_instalaciones_{len(df_mapa_valido)}"
-                render_st_folium_seguro(
+                mapa_key_dinamica = f"mapa_estatico_instalaciones_{pol_sel_actual}_{len(df_mapa_valido)}"
+                resp_mapa = st_folium(
                     mapa_miaa,
                     width=700,
                     height=320,
-                    key=mapa_key_dinamica,
+                    use_container_width=True,
+                    key=f"{mapa_key_dinamica}_{THEME['modo']}",
+                    returned_objects=["last_active_drawing"],
                 )
                 del mapa_miaa
+
+                dibujo_activo = (resp_mapa or {}).get("last_active_drawing")
+                if isinstance(dibujo_activo, dict):
+                    nuevo_fid = _extraer_fid_prop(dibujo_activo.get("properties"))
+                    if nuevo_fid and nuevo_fid != str(pol_sel_actual or ""):
+                        st.session_state["poligono_activo_mapa"] = nuevo_fid
+                        st.rerun()
+
+                if pol_sel_actual is None:
+                    st.caption("Haz clic sobre cualquier polígono para cargar y mostrar sus instalaciones.")
 
         with col_graf_h:
             with st.container(border=True):
@@ -2289,7 +2441,6 @@ with tab_principal:
                     """,
                     unsafe_allow_html=True,
                 )
-
 
     # ==============================================================================
     # SECCIÓN 9: LISTADO GENERAL DE INSTALACIONES (BUSCADOR ARRIBA PARA QUE EL MAPA LO LEA)
