@@ -3198,127 +3198,128 @@ with tab_poligonos:
                 unsafe_allow_html=True,
             )
 
-            if gdf_poligonos_mr is not None and not gdf_poligonos_mr.empty and "Sector_comercial" in gdf_poligonos_mr.columns:
-                df_mr_sec_base = gdf_poligonos_mr.dropna(subset=["fid", "Sector_comercial"]).copy()
-                df_mr_sec_base["f_id"] = df_mr_sec_base["fid"].apply(
-                    lambda x: str(int(float(x))) if str(x).replace(".", "", 1).isdigit() else str(x)
-                )
-                df_mr_sec_base["Medidores_num"] = pd.to_numeric(
-                    df_mr_sec_base["Medidores"], errors="coerce"
-                ).fillna(0)
-
-                df_fids_mr_unicos = df_mr_sec_base.groupby(
-                    ["f_id", "Sector_comercial"], as_index=False
-                )["Medidores_num"].max()
-                df_fids_mr_unicos["inst_fid"] = df_fids_mr_unicos["f_id"].map(conteo_medidores_instalados).fillna(0)
-
-                df_resumen_sectores = df_fids_mr_unicos.groupby("Sector_comercial", as_index=False).agg(
-                    med_db=("Medidores_num", "sum"),
-                    med_inst=("inst_fid", "sum"),
-                )
-                df_resumen_sectores["med_db"] = df_resumen_sectores["med_db"].astype(int)
-                df_resumen_sectores["med_inst"] = df_resumen_sectores["med_inst"].astype(int)
-                df_resumen_sectores["avance"] = np.where(
-                    df_resumen_sectores["med_db"] > 0,
-                    np.round((df_resumen_sectores["med_inst"] / df_resumen_sectores["med_db"]) * 100.0, 1),
-                    0.0,
-                )
-                df_resumen_sectores = df_resumen_sectores.sort_values(by="avance", ascending=False)
-
-                for _, row_sec in df_resumen_sectores.iterrows():
-                    s_nombre = _limpiar_sector(row_sec["Sector_comercial"])
-                    s_med_db = int(row_sec["med_db"])
-                    s_med_instalados = int(row_sec["med_inst"])
-                    s_avance = float(row_sec["avance"])
-                    s_avance_cap = min(s_avance, 100.0)
-
-                    dot_color = (
-                        "#22c55e" if s_avance >= 80.0 else ("#ef4444" if s_avance <= 40.0 else "#eab308")
-                    ) if ES_OSCURO else (
-                        "#16a34a" if s_avance >= 80.0 else ("#dc2626" if s_avance <= 40.0 else "#ca8a04")
+            with st.container(height=515):
+                if gdf_poligonos_mr is not None and not gdf_poligonos_mr.empty and "Sector_comercial" in gdf_poligonos_mr.columns:
+                    df_mr_sec_base = gdf_poligonos_mr.dropna(subset=["fid", "Sector_comercial"]).copy()
+                    df_mr_sec_base["f_id"] = df_mr_sec_base["fid"].apply(
+                        lambda x: str(int(float(x))) if str(x).replace(".", "", 1).isdigit() else str(x)
                     )
+                    df_mr_sec_base["Medidores_num"] = pd.to_numeric(
+                        df_mr_sec_base["Medidores"], errors="coerce"
+                    ).fillna(0)
 
-                    st.markdown(
-                        f"""
-                        <div style="display: flex; justify-content: space-between; align-items: center; font-size: 13px; margin-bottom: 10px; border-bottom: 1px solid {THEME['border_soft']}; padding-bottom: 8px;">
-                            <div style="width: 25%; display: flex; align-items: center; gap: 8px; color: {THEME['text']}; font-weight: bold; font-size: 14px;">
-                                <span style="width: 10px; height: 10px; background-color: {dot_color}; border-radius: 50%; display: inline-block;"></span>
-                                {s_nombre}
-                            </div>
-                            <div style="width: 25%; color: {THEME['text_muted']}; text-align: center; font-weight: 600; font-size: 13px;">{s_med_db:,}</div>
-                            <div style="width: 25%; color: {THEME['text']}; text-align: center; font-weight: bold; font-size: 13px;">{s_med_instalados:,}</div>
-                            <div style="width: 25%; text-align: right;">
-                                <div style="font-size: 12px; color: {THEME['text']}; font-weight: bold; margin-bottom: 3px;">{s_avance}%</div>
-                                <div style="background-color: {THEME['border']}; border-radius: 4px; width: 100%; height: 8px; overflow: hidden;">
-                                    <div style="background-color: {dot_color}; width: {s_avance_cap}%; height: 100%; border-radius: 4px;"></div>
+                    df_fids_mr_unicos = df_mr_sec_base.groupby(
+                        ["f_id", "Sector_comercial"], as_index=False
+                    )["Medidores_num"].max()
+                    df_fids_mr_unicos["inst_fid"] = df_fids_mr_unicos["f_id"].map(conteo_medidores_instalados).fillna(0)
+
+                    df_resumen_sectores = df_fids_mr_unicos.groupby("Sector_comercial", as_index=False).agg(
+                        med_db=("Medidores_num", "sum"),
+                        med_inst=("inst_fid", "sum"),
+                    )
+                    df_resumen_sectores["med_db"] = df_resumen_sectores["med_db"].astype(int)
+                    df_resumen_sectores["med_inst"] = df_resumen_sectores["med_inst"].astype(int)
+                    df_resumen_sectores["avance"] = np.where(
+                        df_resumen_sectores["med_db"] > 0,
+                        np.round((df_resumen_sectores["med_inst"] / df_resumen_sectores["med_db"]) * 100.0, 1),
+                        0.0,
+                    )
+                    df_resumen_sectores = df_resumen_sectores.sort_values(by="avance", ascending=False)
+
+                    for _, row_sec in df_resumen_sectores.iterrows():
+                        s_nombre = _limpiar_sector(row_sec["Sector_comercial"])
+                        s_med_db = int(row_sec["med_db"])
+                        s_med_instalados = int(row_sec["med_inst"])
+                        s_avance = float(row_sec["avance"])
+                        s_avance_cap = min(s_avance, 100.0)
+
+                        dot_color = (
+                            "#22c55e" if s_avance >= 80.0 else ("#ef4444" if s_avance <= 40.0 else "#eab308")
+                        ) if ES_OSCURO else (
+                            "#16a34a" if s_avance >= 80.0 else ("#dc2626" if s_avance <= 40.0 else "#ca8a04")
+                        )
+
+                        st.markdown(
+                            f"""
+                            <div style="display: flex; justify-content: space-between; align-items: center; font-size: 13px; margin-bottom: 10px; border-bottom: 1px solid {THEME['border_soft']}; padding-bottom: 8px;">
+                                <div style="width: 25%; display: flex; align-items: center; gap: 8px; color: {THEME['text']}; font-weight: bold; font-size: 14px;">
+                                    <span style="width: 10px; height: 10px; background-color: {dot_color}; border-radius: 50%; display: inline-block;"></span>
+                                    {s_nombre}
+                                </div>
+                                <div style="width: 25%; color: {THEME['text_muted']}; text-align: center; font-weight: 600; font-size: 13px;">{s_med_db:,}</div>
+                                <div style="width: 25%; color: {THEME['text']}; text-align: center; font-weight: bold; font-size: 13px;">{s_med_instalados:,}</div>
+                                <div style="width: 25%; text-align: right;">
+                                    <div style="font-size: 12px; color: {THEME['text']}; font-weight: bold; margin-bottom: 3px;">{s_avance}%</div>
+                                    <div style="background-color: {THEME['border']}; border-radius: 4px; width: 100%; height: 8px; overflow: hidden;">
+                                        <div style="background-color: {dot_color}; width: {s_avance_cap}%; height: 100%; border-radius: 4px;"></div>
+                                    </div>
                                 </div>
                             </div>
-                        </div>
-                        """,
-                        unsafe_allow_html=True,
+                            """,
+                            unsafe_allow_html=True,
+                        )
+                    del df_mr_sec_base, df_fids_mr_unicos, df_resumen_sectores
+                elif not df_poligonos.empty and "Sector_comercial" in df_poligonos.columns:
+                    df_fids_unicos = (
+                        df_poligonos.groupby(["FID", "Sector_comercial"], as_index=False)["Medidores"]
+                        .first()
                     )
-                del df_mr_sec_base, df_fids_mr_unicos, df_resumen_sectores
-            elif not df_poligonos.empty and "Sector_comercial" in df_poligonos.columns:
-                df_fids_unicos = (
-                    df_poligonos.groupby(["FID", "Sector_comercial"], as_index=False)["Medidores"]
-                    .first()
-                )
-                df_fids_unicos["f_id"] = df_fids_unicos["FID"].apply(
-                    lambda x: str(int(float(x))) if str(x).replace(".", "", 1).isdigit() else str(x)
-                )
-                df_fids_unicos["Medidores_num"] = pd.to_numeric(
-                    df_fids_unicos["Medidores"], errors="coerce"
-                ).fillna(0)
-                df_fids_unicos["inst_fid"] = df_fids_unicos["f_id"].map(conteo_medidores_instalados).fillna(0)
-
-                df_resumen_sectores = df_fids_unicos.groupby("Sector_comercial", as_index=False).agg(
-                    med_db=("Medidores_num", "sum"),
-                    med_inst=("inst_fid", "sum"),
-                )
-                df_resumen_sectores["med_db"] = df_resumen_sectores["med_db"].astype(int)
-                df_resumen_sectores["med_inst"] = df_resumen_sectores["med_inst"].astype(int)
-                df_resumen_sectores["avance"] = np.where(
-                    df_resumen_sectores["med_db"] > 0,
-                    np.round((df_resumen_sectores["med_inst"] / df_resumen_sectores["med_db"]) * 100.0, 1),
-                    0.0,
-                )
-                df_resumen_sectores = df_resumen_sectores.sort_values(by="avance", ascending=False)
-
-                for _, row_sec in df_resumen_sectores.iterrows():
-                    s_nombre = _limpiar_sector(row_sec["Sector_comercial"])
-                    s_med_db = int(row_sec["med_db"])
-                    s_med_instalados = int(row_sec["med_inst"])
-                    s_avance = float(row_sec["avance"])
-                    s_avance_cap = min(s_avance, 100.0)
-
-                    dot_color = (
-                        "#22c55e" if s_avance >= 80.0 else ("#ef4444" if s_avance <= 40.0 else "#eab308")
-                    ) if ES_OSCURO else (
-                        "#16a34a" if s_avance >= 80.0 else ("#dc2626" if s_avance <= 40.0 else "#ca8a04")
+                    df_fids_unicos["f_id"] = df_fids_unicos["FID"].apply(
+                        lambda x: str(int(float(x))) if str(x).replace(".", "", 1).isdigit() else str(x)
                     )
+                    df_fids_unicos["Medidores_num"] = pd.to_numeric(
+                        df_fids_unicos["Medidores"], errors="coerce"
+                    ).fillna(0)
+                    df_fids_unicos["inst_fid"] = df_fids_unicos["f_id"].map(conteo_medidores_instalados).fillna(0)
 
-                    st.markdown(
-                        f"""
-                        <div style="display: flex; justify-content: space-between; align-items: center; font-size: 13px; margin-bottom: 10px; border-bottom: 1px solid {THEME['border_soft']}; padding-bottom: 8px;">
-                            <div style="width: 25%; display: flex; align-items: center; gap: 8px; color: {THEME['text']}; font-weight: bold; font-size: 14px;">
-                                <span style="width: 10px; height: 10px; background-color: {dot_color}; border-radius: 50%; display: inline-block;"></span>
-                                {s_nombre}
-                            </div>
-                            <div style="width: 25%; color: {THEME['text_muted']}; text-align: center; font-weight: 600; font-size: 13px;">{s_med_db:,}</div>
-                            <div style="width: 25%; color: {THEME['text']}; text-align: center; font-weight: bold; font-size: 13px;">{s_med_instalados:,}</div>
-                            <div style="width: 25%; text-align: right;">
-                                <div style="font-size: 12px; color: {THEME['text']}; font-weight: bold; margin-bottom: 3px;">{s_avance}%</div>
-                                <div style="background-color: {THEME['border']}; border-radius: 4px; width: 100%; height: 8px; overflow: hidden;">
-                                    <div style="background-color: {dot_color}; width: {s_avance_cap}%; height: 100%; border-radius: 4px;"></div>
+                    df_resumen_sectores = df_fids_unicos.groupby("Sector_comercial", as_index=False).agg(
+                        med_db=("Medidores_num", "sum"),
+                        med_inst=("inst_fid", "sum"),
+                    )
+                    df_resumen_sectores["med_db"] = df_resumen_sectores["med_db"].astype(int)
+                    df_resumen_sectores["med_inst"] = df_resumen_sectores["med_inst"].astype(int)
+                    df_resumen_sectores["avance"] = np.where(
+                        df_resumen_sectores["med_db"] > 0,
+                        np.round((df_resumen_sectores["med_inst"] / df_resumen_sectores["med_db"]) * 100.0, 1),
+                        0.0,
+                    )
+                    df_resumen_sectores = df_resumen_sectores.sort_values(by="avance", ascending=False)
+
+                    for _, row_sec in df_resumen_sectores.iterrows():
+                        s_nombre = _limpiar_sector(row_sec["Sector_comercial"])
+                        s_med_db = int(row_sec["med_db"])
+                        s_med_instalados = int(row_sec["med_inst"])
+                        s_avance = float(row_sec["avance"])
+                        s_avance_cap = min(s_avance, 100.0)
+
+                        dot_color = (
+                            "#22c55e" if s_avance >= 80.0 else ("#ef4444" if s_avance <= 40.0 else "#eab308")
+                        ) if ES_OSCURO else (
+                            "#16a34a" if s_avance >= 80.0 else ("#dc2626" if s_avance <= 40.0 else "#ca8a04")
+                        )
+
+                        st.markdown(
+                            f"""
+                            <div style="display: flex; justify-content: space-between; align-items: center; font-size: 13px; margin-bottom: 10px; border-bottom: 1px solid {THEME['border_soft']}; padding-bottom: 8px;">
+                                <div style="width: 25%; display: flex; align-items: center; gap: 8px; color: {THEME['text']}; font-weight: bold; font-size: 14px;">
+                                    <span style="width: 10px; height: 10px; background-color: {dot_color}; border-radius: 50%; display: inline-block;"></span>
+                                    {s_nombre}
+                                </div>
+                                <div style="width: 25%; color: {THEME['text_muted']}; text-align: center; font-weight: 600; font-size: 13px;">{s_med_db:,}</div>
+                                <div style="width: 25%; color: {THEME['text']}; text-align: center; font-weight: bold; font-size: 13px;">{s_med_instalados:,}</div>
+                                <div style="width: 25%; text-align: right;">
+                                    <div style="font-size: 12px; color: {THEME['text']}; font-weight: bold; margin-bottom: 3px;">{s_avance}%</div>
+                                    <div style="background-color: {THEME['border']}; border-radius: 4px; width: 100%; height: 8px; overflow: hidden;">
+                                        <div style="background-color: {dot_color}; width: {s_avance_cap}%; height: 100%; border-radius: 4px;"></div>
+                                    </div>
                                 </div>
                             </div>
-                        </div>
-                        """,
-                        unsafe_allow_html=True,
-                    )
-                del df_fids_unicos, df_resumen_sectores
-            else:
-                st.info("Sin datos de sectores disponibles.")
+                            """,
+                            unsafe_allow_html=True,
+                        )
+                    del df_fids_unicos, df_resumen_sectores
+                else:
+                    st.info("Sin datos de sectores disponibles.")
 
     with st.container(border=True):
         st.markdown(
