@@ -1795,7 +1795,6 @@ max_inst_val = max(counts_list) if counts_list and max(counts_list) > 0 else 1
 # ------------------------------------------------------------------------------
 with tab_principal:
     import json as _json
-    import uuid as _uuid
     from streamlit.components.v1 import html as _components_html
 
     def _formato_badge_conteo(n):
@@ -2782,74 +2781,75 @@ with tab_principal:
         theme_snapshot,
     )
 
-    if "modo_personal_dom_id" not in st.session_state:
-        st.session_state["modo_personal_dom_id"] = f"modo_pers_{_uuid.uuid4().hex[:8]}"
-    dom_uid = st.session_state["modo_personal_dom_id"]
-
     pill_bg_wrap = "#081421" if ES_OSCURO else "#f1f5f9"
     pill_border_wrap = "#1e3a5f" if ES_OSCURO else "#e2e8f0"
     pill_active_bg = "#0284c7" if ES_OSCURO else "#3b6e9c"
     pill_inactive_txt = "#cbd5e1" if ES_OSCURO else "#475569"
 
-    # Selector de píldora y control instantáneo vía JS en el DOM sin rerun de toda la página
-    selector_html = f"""
-    <div id="wrap_pills_{dom_uid}" style="display:inline-flex;align-items:center;background:{pill_bg_wrap};border:1px solid {pill_border_wrap};border-radius:999px;padding:3px;gap:2px;font-family:sans-serif;">
-      <button type="button" data-modo="Todos" id="btn_todos_{dom_uid}" style="border:none;border-radius:999px;padding:5px 16px;font-size:13px;font-weight:700;cursor:pointer;background:{pill_active_bg};color:#ffffff;transition:all .15s ease;">Todos</button>
-      <button type="button" data-modo="Miaa" id="btn_miaa_{dom_uid}" style="border:none;border-radius:999px;padding:5px 16px;font-size:13px;font-weight:600;cursor:pointer;background:transparent;color:{pill_inactive_txt};transition:all .15s ease;">Miaa</button>
-      <button type="button" data-modo="Externo" id="btn_externo_{dom_uid}" style="border:none;border-radius:999px;padding:5px 16px;font-size:13px;font-weight:600;cursor:pointer;background:transparent;color:{pill_inactive_txt};transition:all .15s ease;">Externo</button>
-    </div>
-    <script>
-    (function() {{
-        const uid = "{dom_uid}";
-        const activeBg = "{pill_active_bg}";
-        const inactiveTxt = "{pill_inactive_txt}";
-        const modos = ["Todos", "Miaa", "Externo"];
-
-        function aplicarModoDOM(modoSel) {{
-            modos.forEach(function(m) {{
-                const btn = document.getElementById("btn_" + m.toLowerCase() + "_" + uid);
-                if (btn) {{
-                    const esAct = (m === modoSel);
-                    btn.style.background = esAct ? activeBg : "transparent";
-                    btn.style.color = esAct ? "#ffffff" : inactiveTxt;
-                    btn.style.fontWeight = esAct ? "700" : "600";
-                }}
-            }});
-            try {{
-                const pDoc = window.parent.document;
-                modos.forEach(function(m) {{
-                    const panel = pDoc.getElementById("panel_modo_" + m + "_" + uid);
-                    if (panel) {{
-                        panel.style.display = (m === modoSel) ? "block" : "none";
-                        if (m === modoSel) {{
-                            const iframes = panel.querySelectorAll("iframe");
-                            iframes.forEach(function(ifr) {{
-                                if (ifr.contentWindow) {{
-                                    ifr.contentWindow.dispatchEvent(new Event("resize"));
-                                }}
-                            }});
-                        }}
-                    }}
-                }});
-            }} catch (e) {{}}
+    st.markdown(
+        f"""
+        <style>
+        .seg-filtro-personal div[role="radiogroup"] {{
+            display: inline-flex !important;
+            flex-direction: row !important;
+            align-items: center !important;
+            background-color: {pill_bg_wrap} !important;
+            border: 1px solid {pill_border_wrap} !important;
+            border-radius: 999px !important;
+            padding: 3px !important;
+            gap: 2px !important;
         }}
+        .seg-filtro-personal div[role="radiogroup"] > label {{
+            background-color: transparent !important;
+            border: none !important;
+            border-radius: 999px !important;
+            padding: 5px 16px !important;
+            margin: 0 !important;
+            cursor: pointer !important;
+            transition: all 0.18s ease !important;
+            display: inline-flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+        }}
+        .seg-filtro-personal div[role="radiogroup"] > label > div:first-child {{
+            display: none !important;
+        }}
+        .seg-filtro-personal div[role="radiogroup"] > label p {{
+            color: {pill_inactive_txt} !important;
+            -webkit-text-fill-color: {pill_inactive_txt} !important;
+            font-size: 13px !important;
+            font-weight: 600 !important;
+            margin: 0 !important;
+            line-height: 1.2 !important;
+        }}
+        .seg-filtro-personal div[role="radiogroup"] > label:has(input:checked) {{
+            background-color: {pill_active_bg} !important;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22) !important;
+        }}
+        .seg-filtro-personal div[role="radiogroup"] > label:has(input:checked) p {{
+            color: #ffffff !important;
+            -webkit-text-fill-color: #ffffff !important;
+            font-weight: 700 !important;
+        }}
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
 
-        modos.forEach(function(m) {{
-            const btn = document.getElementById("btn_" + m.toLowerCase() + "_" + uid);
-            if (btn) {{
-                btn.addEventListener("click", function() {{
-                    aplicarModoDOM(m);
-                }});
-            }}
-        }});
+    col_seg_left, col_seg_right = st.columns([1.4, 3.6])
+    with col_seg_left:
+        st.markdown('<div class="seg-filtro-personal">', unsafe_allow_html=True)
+        filtro_personal_prin = st.radio(
+            "Tipo de Instalador",
+            options=["Todos", "Miaa", "Externo"],
+            index=0,
+            horizontal=True,
+            label_visibility="collapsed",
+            key="seg_filtro_personal_principal",
+        )
+        st.markdown("</div>", unsafe_allow_html=True)
 
-        setTimeout(function() {{ aplicarModoDOM("Todos"); }}, 60);
-    }})();
-    </script>
-    """
-    _components_html(selector_html, height=44, scrolling=False)
-
-    for modo_sel in ("Todos", "Miaa", "Externo"):
+    def _pintar_dashboard_unico(modo_sel):
         est = paquete_modos[modo_sel]
 
         if modo_sel == "Miaa":
@@ -2866,12 +2866,6 @@ with tab_principal:
             )
         else:
             df_vista_prin = df_filtrado
-
-        display_init = "block" if modo_sel == "Todos" else "none"
-        st.markdown(
-            f'<div id="panel_modo_{modo_sel}_{dom_uid}" style="display:{display_init};">',
-            unsafe_allow_html=True,
-        )
 
         k1, k2, k3, k4, k5, k6 = st.columns(6)
         with k1:
@@ -2949,7 +2943,7 @@ with tab_principal:
                 st.plotly_chart(
                     fig_pie,
                     use_container_width=True,
-                    key=f"dash_prin_tipo_inst_pie_{modo_sel}_{THEME['modo']}_{dom_uid}",
+                    key=f"dash_prin_tipo_inst_pie_{modo_sel}_{THEME['modo']}",
                 )
 
         with col_g2:
@@ -3008,7 +3002,7 @@ with tab_principal:
                 st.plotly_chart(
                     fig_cr,
                     use_container_width=True,
-                    key=f"dash_prin_cuadro_vs_reg_{modo_sel}_{THEME['modo']}_{dom_uid}",
+                    key=f"dash_prin_cuadro_vs_reg_{modo_sel}_{THEME['modo']}",
                 )
 
         with col_g3:
@@ -3057,7 +3051,7 @@ with tab_principal:
                 st.plotly_chart(
                     fig_mes_h,
                     use_container_width=True,
-                    key=f"dash_prin_instalaciones_mes_{modo_sel}_{THEME['modo']}_{dom_uid}",
+                    key=f"dash_prin_instalaciones_mes_{modo_sel}_{THEME['modo']}",
                 )
 
         with col_g4:
@@ -3082,7 +3076,7 @@ with tab_principal:
                 col_fecha_dt="fecha_dt",
                 col_valor=None,
                 titulo="Instalaciones por Día",
-                key_prefix=f"dash_prin_cal_{modo_sel}_{dom_uid}",
+                key_prefix=f"dash_prin_cal_{modo_sel}",
                 height=225,
             )
 
@@ -3208,7 +3202,7 @@ with tab_principal:
                 st.plotly_chart(
                     fig_niv,
                     use_container_width=True,
-                    key=f"dash_prin_nivel_tarifario_{modo_sel}_{THEME['modo']}_{dom_uid}",
+                    key=f"dash_prin_nivel_tarifario_{modo_sel}_{THEME['modo']}",
                 )
 
         st.markdown("<div style='margin-top: 8px;'></div>", unsafe_allow_html=True)
@@ -3226,7 +3220,14 @@ with tab_principal:
             else:
                 st.info("No se encontraron datos para los polígonos seleccionados.")
 
-        st.markdown("</div>", unsafe_allow_html=True)
+    if hasattr(st, "fragment"):
+        @st.fragment
+        def _fragmento_principal(modo_actual):
+            _pintar_dashboard_unico(modo_actual)
+
+        _fragmento_principal(filtro_personal_prin)
+    else:
+        _pintar_dashboard_unico(filtro_personal_prin)
             
 # ------------------------------------------------------------------------------
 # SECCIÓN 9.2 PESTAÑA: SEGUIMIENTO DIARIO DE RUTAS E INSTALADORES
