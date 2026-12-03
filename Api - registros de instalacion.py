@@ -1990,38 +1990,6 @@ with tab_principal:
         except Exception:
             return s_id
 
-    def _obtener_meta_poligono(row_pol):
-        for col_m in ["Medidores", "medidores", "MEDIDORES"]:
-            if col_m in row_pol.index:
-                val_raw = row_pol[col_m]
-                if pd.isna(val_raw):
-                    return 0.0
-                try:
-                    val_m = float(val_raw)
-                    return val_m if val_m > 0 else 0.0
-                except Exception:
-                    return 0.0
-        return 0.0
-
-    def _obtener_sector_poligono(row_pol):
-        cols_prioridad = [
-            "Sector_comercial", "sector_comercial", "SECTOR_COMERCIAL",
-            "Sector", "sector", "SECTOR",
-        ]
-        for col_s in cols_prioridad:
-            if col_s in row_pol.index and pd.notna(row_pol[col_s]):
-                val_s = str(row_pol[col_s]).strip()
-                if val_s and val_s.lower() not in ("nan", "none", "null", ""):
-                    limpio = val_s.upper().replace("BI-", "").replace("BI", "").strip()
-                    try:
-                        n_sec = int(float(limpio))
-                        if 0 <= n_sec < 100:
-                            return f"{n_sec:02d}"
-                        return str(n_sec)
-                    except Exception:
-                        return limpio
-        return "N/D"
-
     if (
         not df_filtrado.empty
         and "latitud" in df_filtrado.columns
@@ -2146,18 +2114,61 @@ with tab_principal:
             for idx, row in gdf_mr_c.iterrows()
         ]
 
+        # Misma lógica exacta que Resumen por Sector de la pestaña Mapa Polígonos
+        meta_por_fid = {}
+        inst_por_fid = {}
+        sector_por_fid = {}
+        for _, r_p in gdf_mr_c.iterrows():
+            fk_p = str(r_p["_fid_key"])
+            cant_p = int(len(puntos_por_pol.get(fk_p, [])))
+            inst_por_fid[fk_p] = max(inst_por_fid.get(fk_p, 0), cant_p)
+
+            val_med = r_p["Medidores"] if "Medidores" in r_p.index else 0
+            try:
+                num_med = int(round(float(val_med))) if pd.notna(val_med) else 0
+            except Exception:
+                num_med = 0
+            meta_por_fid[fk_p] = max(meta_por_fid.get(fk_p, 0), num_med)
+
+            sec_raw = r_p["Sector_comercial"] if "Sector_comercial" in r_p.index else None
+            sector_por_fid[fk_p] = _limpiar_sector(sec_raw) if pd.notna(sec_raw) and str(sec_raw).strip() else "N/D"
+
+        sector_agg = {}
+        for fk_p, sec_nom in sector_por_fid.items():
+            if sec_nom not in sector_agg:
+                sector_agg[sec_nom] = {"sector": sec_nom, "db": 0, "inst": 0}
+            sector_agg[sec_nom]["db"] += int(meta_por_fid.get(fk_p, 0))
+            sector_agg[sec_nom]["inst"] += int(inst_por_fid.get(fk_p, 0))
+
+        for sec_k, vals_s in sector_agg.items():
+            db_tot = int(vals_s["db"])
+            inst_tot = int(vals_s["inst"])
+            pct_s = round((inst_tot / db_tot) * 100.0, 1) if db_tot > 0 else 0.0
+            dot_col = (
+                "#22c55e" if pct_s >= 80.0 else ("#ef4444" if pct_s <= 40.0 else "#eab308")
+            ) if ES_OSCURO else (
+                "#16a34a" if pct_s >= 80.0 else ("#dc2626" if pct_s <= 40.0 else "#ca8a04")
+            )
+            resumen_sectores_items.append({
+                "sector": sec_k,
+                "db": db_tot,
+                "inst": inst_tot,
+                "pct": pct_s,
+                "color": dot_col,
+            })
+        resumen_sectores_items.sort(key=lambda x: (-x["pct"], x["sector"]))
+
         sector_lista = []
         inst_lista = []
         db_lista = []
         porc_lista = []
         color_porc_lista = []
-        sector_agg = {}
 
         for _, r_p in gdf_mr_c.iterrows():
             fk_p = str(r_p["_fid_key"])
             cant_p = int(len(puntos_por_pol.get(fk_p, [])))
-            meta_p = int(round(_obtener_meta_poligono(r_p)))
-            sec_p = _obtener_sector_poligono(r_p)
+            meta_p = int(meta_por_fid.get(fk_p, 0))
+            sec_p = sector_por_fid.get(fk_p, "N/D")
             pct_p = round((cant_p / meta_p) * 100.0, 1) if meta_p > 0 else 0.0
 
             sector_lista.append(sec_p)
@@ -2172,36 +2183,12 @@ with tab_principal:
             else:
                 color_porc_lista.append("#e5534b")
 
-            if sec_p not in sector_agg:
-                sector_agg[sec_p] = {"sector": sec_p, "db": 0, "inst": 0}
-            sector_agg[sec_p]["db"] += meta_p
-            sector_agg[sec_p]["inst"] += cant_p
-
         gdf_mr_c["_sector_txt"] = sector_lista
         gdf_mr_c["_med_instalados"] = inst_lista
         gdf_mr_c["_med_db"] = db_lista
         gdf_mr_c["porc_instalacion"] = porc_lista
         gdf_mr_c["_color_porc"] = color_porc_lista
         gdf_geojson_clean = gdf_mr_c.drop(columns=["_fid_key"], errors="ignore").to_json()
-
-        for sec_k, vals_s in sector_agg.items():
-            db_tot = int(vals_s["db"])
-            inst_tot = int(vals_s["inst"])
-            pct_s = round((inst_tot / db_tot) * 100.0, 1) if db_tot > 0 else 0.0
-            if pct_s >= 70.0:
-                col_s_bar = "#16a34a"
-            elif pct_s >= 40.0:
-                col_s_bar = "#d97706"
-            else:
-                col_s_bar = "#dc2626"
-            resumen_sectores_items.append({
-                "sector": sec_k,
-                "db": db_tot,
-                "inst": inst_tot,
-                "pct": pct_s,
-                "color": col_s_bar,
-            })
-        resumen_sectores_items.sort(key=lambda x: (-x["pct"], x["sector"]))
 
         for i_p, (_, r_p) in enumerate(gdf_mr_c.iterrows()):
             geom_p = r_p.geometry
