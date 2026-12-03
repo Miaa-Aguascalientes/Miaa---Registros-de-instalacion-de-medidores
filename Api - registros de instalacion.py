@@ -2179,12 +2179,10 @@ with tab_principal:
                 api_key = "cb1_26ji_1_864817f3cb73c0bdbe0daccd"
                 badge_bg = "#1e3a5f" if not ES_OSCURO else "#0f2942"
                 badge_border = "#ffffff" if not ES_OSCURO else "#38bdf8"
-                tile_url = (
-                    f"https://{{s}}.basemaps.cartocdn.com/dark_all/{{z}}/{{x}}/{{y}}.png?key={api_key}"
-                    if ES_OSCURO
-                    else "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
-                )
-                tile_attr = "&copy; OpenStreetMap"
+                tile_osm = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+                tile_dark = f"https://{{s}}.basemaps.cartocdn.com/dark_all/{{z}}/{{x}}/{{y}}.png?key={api_key}"
+                tile_sat = "https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}"
+                tile_light = f"https://{{s}}.basemaps.cartocdn.com/rastertiles/light_all/{{z}}/{{x}}/{{y}}.png?key={api_key}"
 
                 mapa_html_cliente = f"""
                 <!DOCTYPE html>
@@ -2258,21 +2256,34 @@ with tab_principal:
                     </button>
                     <script>
                         const map = L.map('map', {{ preferCanvas: true }}).setView([{map_lat}, {map_lon}], 12);
-                        L.tileLayer('{tile_url}', {{ attribution: '{tile_attr}', maxZoom: 20 }}).addTo(map);
+
+                        const baseOsm = L.tileLayer('{tile_osm}', {{ maxZoom: 19 }});
+                        const baseDark = L.tileLayer('{tile_dark}', {{ subdomains: 'abcd', maxZoom: 20 }});
+                        const baseSat = L.tileLayer('{tile_sat}', {{ maxZoom: 20 }});
+                        const baseLight = L.tileLayer('{tile_light}', {{ subdomains: 'abcd', maxZoom: 20 }});
+
+                        ({ "false" if ES_OSCURO else "true" }) ? baseOsm.addTo(map) : baseDark.addTo(map);
 
                         const polGeojson = {gdf_geojson_clean};
                         const colGeojson = {colonias_geojson_clean};
                         const poligonosData = {_json.dumps(poligonos_js)};
 
                         const polLayerMap = {{}};
-                        const ptsLayerMap = {{}};
+                        const ptsExtLayerMap = {{}};
+                        const ptsMiaaLayerMap = {{}};
                         const badgeElMap = {{}};
                         let activoFid = null;
+
+                        const fgPolMr = L.layerGroup().addTo(map);
+                        const fgColonias = L.layerGroup();
+                        const fgBadges = L.layerGroup().addTo(map);
+                        const fgExtActivo = L.layerGroup().addTo(map);
+                        const fgMiaaActivo = L.layerGroup().addTo(map);
 
                         if (colGeojson) {{
                             L.geoJSON(colGeojson, {{
                                 style: {{ color: '{AZUL_TEXTO}', weight: 1.1, fillOpacity: 0.05 }}
-                            }}).addTo(map);
+                            }}).addTo(fgColonias);
                         }}
 
                         function extraerFid(props) {{
@@ -2301,14 +2312,15 @@ with tab_principal:
                                     if (fk) polLayerMap[fk] = layer;
                                     layer.on('click', function(e) {{
                                         L.DomEvent.stopPropagation(e);
-                                        if (fk && ptsLayerMap[fk]) togglePoligono(fk);
+                                        if (fk && (ptsExtLayerMap[fk] || ptsMiaaLayerMap[fk])) togglePoligono(fk);
                                     }});
                                 }}
-                            }}).addTo(map);
+                            }}).addTo(fgPolMr);
                         }}
 
                         poligonosData.forEach(function(p) {{
-                            const grp = L.layerGroup();
+                            const grpExt = L.layerGroup();
+                            const grpMiaa = L.layerGroup();
                             (p.puntos || []).forEach(function(pt) {{
                                 const popupHtml =
                                     `<div style="font-size:11px;line-height:1.4;color:{THEME["popup_text"]};">` +
@@ -2322,15 +2334,18 @@ with tab_principal:
                                     `<b>Fecha de Instalación:</b> ${{pt.fec}}<br>` +
                                     `<b>Lugar de Instalación:</b> ${{pt.lug}}` +
                                     `</div>`;
-                                L.circleMarker([pt.lat, pt.lon], {{
+                                const cm = L.circleMarker([pt.lat, pt.lon], {{
                                     radius: 3.5,
                                     color: pt.color,
                                     fillColor: pt.color,
                                     fillOpacity: 0.9,
                                     weight: 1
-                                }}).bindPopup(popupHtml, {{ maxWidth: 280 }}).addTo(grp);
+                                }}).bindPopup(popupHtml, {{ maxWidth: 280 }});
+                                if (pt.ext) cm.addTo(grpExt);
+                                else cm.addTo(grpMiaa);
                             }});
-                            ptsLayerMap[p.fid] = grp;
+                            ptsExtLayerMap[p.fid] = grpExt;
+                            ptsMiaaLayerMap[p.fid] = grpMiaa;
 
                             const icon = L.divIcon({{
                                 className: '',
@@ -2339,7 +2354,7 @@ with tab_principal:
                                 iconAnchor: [0, 0]
                             }});
 
-                            const mk = L.marker([p.lat, p.lon], {{ icon: icon, zIndexOffset: 500 }}).addTo(map);
+                            const mk = L.marker([p.lat, p.lon], {{ icon: icon, zIndexOffset: 500 }}).addTo(fgBadges);
                             mk.on('click', function(e) {{
                                 L.DomEvent.stopPropagation(e);
                                 togglePoligono(p.fid);
@@ -2353,38 +2368,60 @@ with tab_principal:
                             }});
                         }}, 50);
 
+                        function renderPuntosActivos(fid) {{
+                            fgExtActivo.clearLayers();
+                            fgMiaaActivo.clearLayers();
+                            if (!fid) return;
+                            if (ptsExtLayerMap[fid]) {{
+                                ptsExtLayerMap[fid].eachLayer(function(l) {{ fgExtActivo.addLayer(l); }});
+                            }}
+                            if (ptsMiaaLayerMap[fid]) {{
+                                ptsMiaaLayerMap[fid].eachLayer(function(l) {{ fgMiaaActivo.addLayer(l); }});
+                            }}
+                        }}
+
                         function togglePoligono(fid) {{
-                            if (activoFid && ptsLayerMap[activoFid]) {{
-                                map.removeLayer(ptsLayerMap[activoFid]);
+                            if (activoFid) {{
                                 if (badgeElMap[activoFid]) badgeElMap[activoFid].classList.remove('pol-badge-active');
                                 if (polLayerMap[activoFid]) polLayerMap[activoFid].setStyle({{ weight: 1.6, fillOpacity: 0.24 }});
                             }}
 
                             if (!fid || activoFid === fid) {{
                                 activoFid = null;
+                                renderPuntosActivos(null);
                                 document.getElementById('btnResetPts').style.display = 'none';
                                 return;
                             }}
 
                             activoFid = fid;
-                            if (ptsLayerMap[fid]) {{
-                                map.addLayer(ptsLayerMap[fid]);
-                            }}
-                            if (badgeElMap[fid]) {{
-                                badgeElMap[fid].classList.add('pol-badge-active');
-                            }}
-                            if (polLayerMap[fid]) {{
-                                polLayerMap[fid].setStyle({{ weight: 3, fillOpacity: 0.42 }});
-                            }}
+                            renderPuntosActivos(fid);
+                            if (badgeElMap[fid]) badgeElMap[fid].classList.add('pol-badge-active');
+                            if (polLayerMap[fid]) polLayerMap[fid].setStyle({{ weight: 3, fillOpacity: 0.42 }});
                             document.getElementById('btnResetPts').style.display = 'block';
                         }}
+
+                        L.control.layers(
+                            {{
+                                "OpenStreetMap": baseOsm,
+                                "Modo Oscuro (CARTO)": baseDark,
+                                "Satélite con Calles": baseSat,
+                                "Vista Clara": baseLight
+                            }},
+                            {{
+                                "Polígonos Instalación MR": fgPolMr,
+                                "Polígonos de Colonias": fgColonias,
+                                "Conteo por Polígono": fgBadges,
+                                "Instalaciones Externo": fgExtActivo,
+                                "Instalaciones MIAA": fgMiaaActivo
+                            }},
+                            {{ position: 'topleft' }}
+                        ).addTo(map);
                     </script>
                 </body>
                 </html>
                 """
 
                 _components_html(mapa_html_cliente, height=320, scrolling=False)
-                st.caption("Haz clic sobre cualquier círculo o polígono para mostrar/ocultar sus puntos sin recargar la página.")
 
         with col_graf_h:
             with st.container(border=True):
