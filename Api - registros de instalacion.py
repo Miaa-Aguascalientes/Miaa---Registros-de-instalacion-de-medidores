@@ -1797,11 +1797,140 @@ with tab_principal:
     import json as _json
     from streamlit.components.v1 import html as _components_html
 
+    pill_bg_wrap = "#081421" if ES_OSCURO else "#f1f5f9"
+    pill_border_wrap = "#1e3a5f" if ES_OSCURO else "#e2e8f0"
+    pill_active_bg = "#0284c7" if ES_OSCURO else "#3b6e9c"
+    pill_inactive_txt = "#cbd5e1" if ES_OSCURO else "#475569"
+
+    st.markdown(
+        f"""
+        <style>
+        .seg-filtro-personal div[role="radiogroup"] {{
+            display: inline-flex !important;
+            flex-direction: row !important;
+            align-items: center !important;
+            background-color: {pill_bg_wrap} !important;
+            border: 1px solid {pill_border_wrap} !important;
+            border-radius: 999px !important;
+            padding: 3px !important;
+            gap: 2px !important;
+        }}
+        .seg-filtro-personal div[role="radiogroup"] > label {{
+            background-color: transparent !important;
+            border: none !important;
+            border-radius: 999px !important;
+            padding: 5px 16px !important;
+            margin: 0 !important;
+            cursor: pointer !important;
+            transition: all 0.18s ease !important;
+            display: inline-flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+        }}
+        .seg-filtro-personal div[role="radiogroup"] > label > div:first-child {{
+            display: none !important;
+        }}
+        .seg-filtro-personal div[role="radiogroup"] > label p {{
+            color: {pill_inactive_txt} !important;
+            -webkit-text-fill-color: {pill_inactive_txt} !important;
+            font-size: 13px !important;
+            font-weight: 600 !important;
+            margin: 0 !important;
+            line-height: 1.2 !important;
+        }}
+        .seg-filtro-personal div[role="radiogroup"] > label:has(input:checked) {{
+            background-color: {pill_active_bg} !important;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22) !important;
+        }}
+        .seg-filtro-personal div[role="radiogroup"] > label:has(input:checked) p {{
+            color: #ffffff !important;
+            -webkit-text-fill-color: #ffffff !important;
+            font-weight: 700 !important;
+        }}
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    col_seg_left, col_seg_right = st.columns([1.4, 3.6])
+    with col_seg_left:
+        st.markdown('<div class="seg-filtro-personal">', unsafe_allow_html=True)
+        filtro_personal_prin = st.radio(
+            "Tipo de Instalador",
+            options=["Todos", "Miaa", "Externo"],
+            index=0,
+            horizontal=True,
+            label_visibility="collapsed",
+            key="seg_filtro_personal_principal",
+        )
+        st.markdown("</div>", unsafe_allow_html=True)
+
+    if not df_filtrado.empty and "usuarioExterno" in df_filtrado.columns:
+        ext_mask_prin = df_filtrado["usuarioExterno"].to_numpy(dtype=bool)
+        if filtro_personal_prin == "Miaa":
+            df_vista_prin = df_filtrado.iloc[~ext_mask_prin]
+        elif filtro_personal_prin == "Externo":
+            df_vista_prin = df_filtrado.iloc[ext_mask_prin]
+        else:
+            df_vista_prin = df_filtrado
+    else:
+        df_vista_prin = df_filtrado
+
+    if not df_vista_prin.empty and "usuarioExterno" in df_vista_prin.columns:
+        ext_mask_v = df_vista_prin["usuarioExterno"].to_numpy(dtype=bool)
+        total_externo_v = int(ext_mask_v.sum())
+        total_miaa_v = int((~ext_mask_v).sum())
+    else:
+        total_externo_v = 0
+        total_miaa_v = 0
+
+    total_instalados_v = len(df_vista_prin)
+    porc_avance_v = round((total_instalados_v / meta_total) * 100, 2) if meta_total > 0 else 0.0
     sin_coords = (
-        int(df_filtrado["latitud"].isna().sum())
-        if not df_filtrado.empty and "latitud" in df_filtrado.columns
+        int(df_vista_prin["latitud"].isna().sum())
+        if not df_vista_prin.empty and "latitud" in df_vista_prin.columns
         else 0
     )
+
+    if not df_metas_filtrado.empty:
+        df_eficiencia_v = df_metas_filtrado.groupby(
+            ["Colonia_ATL", "Poligono_de_instalacion"], as_index=False
+        )["Usuarios_nueva_instalacion"].sum()
+        df_eficiencia_v["colonia_key"] = (
+            df_eficiencia_v["Colonia_ATL"].astype(str).str.strip().str.upper()
+        )
+        if not df_vista_prin.empty and "colonia" in df_vista_prin.columns:
+            col_keys_v = df_vista_prin["colonia"].astype(str).str.strip().str.upper()
+            conteo_api_col_v = (
+                col_keys_v.value_counts()
+                .rename_axis("colonia_key")
+                .reset_index(name="Med_Instalados_API")
+            )
+        else:
+            conteo_api_col_v = pd.DataFrame(columns=["colonia_key", "Med_Instalados_API"])
+
+        df_eficiencia_v = pd.merge(df_eficiencia_v, conteo_api_col_v, on="colonia_key", how="left")
+        df_eficiencia_v["Med_Instalados_API"] = (
+            df_eficiencia_v["Med_Instalados_API"].fillna(0).astype(int)
+        )
+        denom_v = df_eficiencia_v["Usuarios_nueva_instalacion"].to_numpy(dtype=float)
+        numer_v = df_eficiencia_v["Med_Instalados_API"].to_numpy(dtype=float)
+        pct_arr_v = np.where(denom_v > 0, (numer_v / denom_v) * 100.0, 0.0)
+        df_eficiencia_v["pct_sort"] = pct_arr_v
+        df_eficiencia_v = df_eficiencia_v.sort_values(by="pct_sort", ascending=False).reset_index(drop=True)
+        df_eficiencia_v["%"] = df_eficiencia_v["pct_sort"].round(2).astype(str) + "%"
+        df_eficiencia_v = df_eficiencia_v.rename(
+            columns={
+                "Colonia_ATL": "Colonia",
+                "Usuarios_nueva_instalacion": "Med. a instalar",
+                "Med_Instalados_API": "Med. instalados",
+                "Poligono_de_instalacion": "Polígono",
+            }
+        )[["Colonia", "Med. a instalar", "Med. instalados", "%", "Polígono"]]
+    else:
+        df_eficiencia_v = pd.DataFrame(
+            columns=["Colonia", "Med. a instalar", "Med. instalados", "%", "Polígono"]
+        )
 
     k1, k2, k3, k4, k5, k6 = st.columns(6)
     with k1:
@@ -1811,22 +1940,22 @@ with tab_principal:
         )
     with k2:
         st.markdown(
-            render_metric_card("Instalados", f"{total_instalados:,}", "fa-solid fa-circle-check", "#16a34a"),
+            render_metric_card("Instalados", f"{total_instalados_v:,}", "fa-solid fa-circle-check", "#16a34a"),
             unsafe_allow_html=True,
         )
     with k3:
         st.markdown(
-            render_metric_card("Instalados Externo", f"{total_externo:,}", "fa-solid fa-hard-hat", "#d97706"),
+            render_metric_card("Instalados Externo", f"{total_externo_v:,}", "fa-solid fa-hard-hat", "#d97706"),
             unsafe_allow_html=True,
         )
     with k4:
         st.markdown(
-            render_metric_card("Instalados MIAA", f"{total_miaa:,}", "fa-solid fa-building-user", "#9333ea"),
+            render_metric_card("Instalados MIAA", f"{total_miaa_v:,}", "fa-solid fa-building-user", "#9333ea"),
             unsafe_allow_html=True,
         )
     with k5:
         st.markdown(
-            render_metric_card("% Avance", f"{porc_avance}%", "fa-solid fa-chart-pie", "#e11d48"),
+            render_metric_card("% Avance", f"{porc_avance_v}%", "fa-solid fa-chart-pie", "#e11d48"),
             unsafe_allow_html=True,
         )
     with k6:
@@ -1846,9 +1975,9 @@ with tab_principal:
                 "<p class='section-title'>Distribución por Tipo de Instalación</p>",
                 unsafe_allow_html=True,
             )
-            if not df_filtrado.empty and "tipo_instalacion_nombre" in df_filtrado.columns:
+            if not df_vista_prin.empty and "tipo_instalacion_nombre" in df_vista_prin.columns:
                 df_tipo_inst = (
-                    df_filtrado["tipo_instalacion_nombre"]
+                    df_vista_prin["tipo_instalacion_nombre"]
                     .value_counts()
                     .rename_axis("Tipo")
                     .reset_index(name="Cantidad")
@@ -1872,7 +2001,7 @@ with tab_principal:
                 )
                 del df_tipo_inst
             else:
-                fig_pie = go.Figure(go.Pie(labels=["Sin Datos"], values=[len(df_filtrado)], hole=0.5))
+                fig_pie = go.Figure(go.Pie(labels=["Sin Datos"], values=[0], hole=0.5))
 
             aplicar_estilo_plotly(
                 fig_pie,
@@ -1891,7 +2020,7 @@ with tab_principal:
             st.plotly_chart(
                 fig_pie,
                 use_container_width=True,
-                key=f"dash_prin_tipo_inst_pie_{THEME['modo']}",
+                key=f"dash_prin_tipo_inst_pie_{filtro_personal_prin}_{THEME['modo']}",
             )
 
     with col_g2:
@@ -1900,8 +2029,8 @@ with tab_principal:
                 "<p class='section-title'>Cuadro vs Registro</p>",
                 unsafe_allow_html=True,
             )
-            if not df_filtrado.empty and "tipo_instalacion_nombre" in df_filtrado.columns:
-                upper_tipos = df_filtrado["tipo_instalacion_nombre"].astype(str).str.upper()
+            if not df_vista_prin.empty and "tipo_instalacion_nombre" in df_vista_prin.columns:
+                upper_tipos = df_vista_prin["tipo_instalacion_nombre"].astype(str).str.upper()
                 es_cuadro = upper_tipos.str.contains("CUADRO", na=False)
                 es_registro = upper_tipos.str.contains("REGISTRO", na=False)
                 cnt_cuadro = int(es_cuadro.sum())
@@ -1957,7 +2086,7 @@ with tab_principal:
             st.plotly_chart(
                 fig_cr,
                 use_container_width=True,
-                key=f"dash_prin_cuadro_vs_reg_{THEME['modo']}",
+                key=f"dash_prin_cuadro_vs_reg_{filtro_personal_prin}_{THEME['modo']}",
             )
 
     with col_g3:
@@ -1967,8 +2096,8 @@ with tab_principal:
                 unsafe_allow_html=True,
             )
 
-            if col_fecha_ref and not df.empty and not df["fecha_dt"].isna().all():
-                periodos = df["fecha_dt"].dropna().dt.to_period("M")
+            if not df_vista_prin.empty and "fecha_dt" in df_vista_prin.columns and not df_vista_prin["fecha_dt"].isna().all():
+                periodos = df_vista_prin["fecha_dt"].dropna().dt.to_period("M")
                 df_mes = (
                     periodos.value_counts()
                     .sort_index()
@@ -2023,7 +2152,7 @@ with tab_principal:
             st.plotly_chart(
                 fig_mes_h,
                 use_container_width=True,
-                key=f"dash_prin_instalaciones_mes_{THEME['modo']}",
+                key=f"dash_prin_instalaciones_mes_{filtro_personal_prin}_{THEME['modo']}",
             )
             del df_mes
 
@@ -2034,8 +2163,8 @@ with tab_principal:
                 unsafe_allow_html=True,
             )
             total_anomalias_actual = (
-                int((df_filtrado["anomalia_nombre"] != "SIN ANOMALÍA / REGULAR").sum())
-                if not df_filtrado.empty and "anomalia_nombre" in df_filtrado.columns
+                int((df_vista_prin["anomalia_nombre"] != "SIN ANOMALÍA / REGULAR").sum())
+                if not df_vista_prin.empty and "anomalia_nombre" in df_vista_prin.columns
                 else 0
             )
 
@@ -2052,11 +2181,11 @@ with tab_principal:
     # Segunda fila: Instalaciones por Día a todo el ancho
     with st.container(border=True):
         render_grafico_barras_calendario(
-            df_filtrado,
+            df_vista_prin,
             col_fecha_dt="fecha_dt",
             col_valor=None,
             titulo="Instalaciones por Día",
-            key_prefix="dash_prin_cal",
+            key_prefix=f"dash_prin_cal_{filtro_personal_prin}",
             height=225,
         )
 
@@ -2083,13 +2212,13 @@ with tab_principal:
             return s_id
 
     if (
-        not df_filtrado.empty
-        and "latitud" in df_filtrado.columns
-        and "longitud" in df_filtrado.columns
+        not df_vista_prin.empty
+        and "latitud" in df_vista_prin.columns
+        and "longitud" in df_vista_prin.columns
     ):
-        df_todos_coords = df_filtrado.dropna(subset=["latitud", "longitud"]).copy()
+        df_todos_coords = df_vista_prin.dropna(subset=["latitud", "longitud"]).copy()
     else:
-        df_todos_coords = df_filtrado.iloc[0:0].copy()
+        df_todos_coords = df_vista_prin.iloc[0:0].copy()
 
     puntos_por_pol = {}
     if gdf_poligonos_mr is not None and not gdf_poligonos_mr.empty:
@@ -2827,9 +2956,9 @@ with tab_principal:
                 "<p class='section-title'>Distribución por Nivel Tarifario</p>",
                 unsafe_allow_html=True,
             )
-            if not df_filtrado.empty and "nivel" in df_filtrado.columns:
+            if not df_vista_prin.empty and "nivel" in df_vista_prin.columns:
                 niv_serie = (
-                    df_filtrado["nivel"]
+                    df_vista_prin["nivel"]
                     .fillna("SIN NIVEL")
                     .astype(str)
                     .str.strip()
@@ -2901,7 +3030,7 @@ with tab_principal:
             st.plotly_chart(
                 fig_niv,
                 use_container_width=True,
-                key=f"dash_prin_nivel_tarifario_{THEME['modo']}",
+                key=f"dash_prin_nivel_tarifario_{filtro_personal_prin}_{THEME['modo']}",
             )
             del df_niv
 
@@ -2912,9 +3041,9 @@ with tab_principal:
             "<p class='section-title'>Eficiencia por Colonia y Polígono</p>",
             unsafe_allow_html=True,
         )
-        if not df_eficiencia.empty:
+        if not df_eficiencia_v.empty:
             st.dataframe(
-                df_eficiencia, use_container_width=True, hide_index=True, height=330
+                df_eficiencia_v, use_container_width=True, hide_index=True, height=330
             )
         else:
             st.info("No se encontraron datos para los polígonos seleccionados.")
