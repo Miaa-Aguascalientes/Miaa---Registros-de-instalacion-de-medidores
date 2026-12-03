@@ -1990,35 +1990,36 @@ with tab_principal:
         except Exception:
             return s_id
 
-    def _obtener_meta_poligono(row_pol, cant_pts):
-        for col_m in ["Medidores", "meta", "Meta", "META", "VIVTOT", "VIVTOT_2", "POBTOT"]:
-            if col_m in row_pol.index and pd.notna(row_pol[col_m]):
+    def _obtener_meta_poligono(row_pol):
+        for col_m in ["Medidores", "medidores", "MEDIDORES"]:
+            if col_m in row_pol.index:
+                val_raw = row_pol[col_m]
+                if pd.isna(val_raw):
+                    return 0.0
                 try:
-                    val_m = float(row_pol[col_m])
-                    if val_m > 0:
-                        return val_m
+                    val_m = float(val_raw)
+                    return val_m if val_m > 0 else 0.0
                 except Exception:
-                    pass
-        return float(max(cant_pts, 1))
+                    return 0.0
+        return 0.0
 
     def _obtener_sector_poligono(row_pol):
         cols_prioridad = [
             "Sector_comercial", "sector_comercial", "SECTOR_COMERCIAL",
-            "num_sector", "Num_Sector", "NUM_SECTOR",
-            "id_sector", "ID_SECTOR", "clave_sector", "CLAVE_SECTOR",
             "Sector", "sector", "SECTOR",
         ]
         for col_s in cols_prioridad:
             if col_s in row_pol.index and pd.notna(row_pol[col_s]):
                 val_s = str(row_pol[col_s]).strip()
                 if val_s and val_s.lower() not in ("nan", "none", "null", ""):
+                    limpio = val_s.upper().replace("BI-", "").replace("BI", "").strip()
                     try:
-                        n_sec = int(float(val_s))
+                        n_sec = int(float(limpio))
                         if 0 <= n_sec < 100:
                             return f"{n_sec:02d}"
                         return str(n_sec)
                     except Exception:
-                        return val_s
+                        return limpio
         return "N/D"
 
     if (
@@ -2155,7 +2156,7 @@ with tab_principal:
         for _, r_p in gdf_mr_c.iterrows():
             fk_p = str(r_p["_fid_key"])
             cant_p = int(len(puntos_por_pol.get(fk_p, [])))
-            meta_p = int(round(_obtener_meta_poligono(r_p, cant_p)))
+            meta_p = int(round(_obtener_meta_poligono(r_p)))
             sec_p = _obtener_sector_poligono(r_p)
             pct_p = round((cant_p / meta_p) * 100.0, 1) if meta_p > 0 else 0.0
 
@@ -2200,7 +2201,7 @@ with tab_principal:
                 "pct": pct_s,
                 "color": col_s_bar,
             })
-        resumen_sectores_items.sort(key=lambda x: x["pct"], reverse=True)
+        resumen_sectores_items.sort(key=lambda x: (-x["pct"], x["sector"]))
 
         for i_p, (_, r_p) in enumerate(gdf_mr_c.iterrows()):
             geom_p = r_p.geometry
