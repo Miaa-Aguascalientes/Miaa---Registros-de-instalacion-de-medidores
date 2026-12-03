@@ -2200,14 +2200,6 @@ with tab_principal:
                             width: 100%; height: 100%;
                             background: {THEME["card_bg"]};
                         }}
-                        .map-fullscreen {{
-                            position: fixed !important;
-                            top: 0 !important;
-                            left: 0 !important;
-                            width: 100vw !important;
-                            height: 100vh !important;
-                            z-index: 99999 !important;
-                        }}
                         .leaflet-control-attribution {{ display: none !important; }}
                         .pol-badge-circle {{
                             box-sizing: border-box;
@@ -2243,14 +2235,14 @@ with tab_principal:
                             top: 10px;
                             right: 10px;
                             z-index: 100000;
-                            width: 30px;
-                            height: 30px;
+                            width: 32px;
+                            height: 32px;
                             background: {THEME["card_bg"]};
                             color: {THEME["text"]};
                             border: 1px solid {THEME["border"]};
                             border-radius: 6px;
                             font-family: sans-serif;
-                            font-size: 14px;
+                            font-size: 15px;
                             font-weight: 700;
                             display: flex;
                             align-items: center;
@@ -2284,7 +2276,7 @@ with tab_principal:
                 </head>
                 <body>
                     <div id="map"></div>
-                    <button id="btnFsMap" class="btn-fullscreen-map" title="Ampliar mapa" onclick="toggleFullscreenMap()">⛶</button>
+                    <button id="btnFsMap" class="btn-fullscreen-map" title="Pantalla completa" onclick="toggleFullscreenMap()">⛶</button>
                     <button id="btnResetPts" class="btn-reset-pts" onclick="togglePoligono(null, null)">
                         ✖ Ocultar puntos
                     </button>
@@ -2298,22 +2290,88 @@ with tab_principal:
 
                         ({ "false" if ES_OSCURO else "true" }) ? baseOsm.addTo(map) : baseDark.addTo(map);
 
-                        let isFs = false;
-                        function toggleFullscreenMap() {{
-                            const mapEl = document.getElementById('map');
-                            const btnFs = document.getElementById('btnFsMap');
-                            isFs = !isFs;
-                            if (isFs) {{
-                                mapEl.classList.add('map-fullscreen');
-                                btnFs.innerHTML = '✕';
-                                btnFs.title = 'Salir de pantalla completa';
-                            }} else {{
-                                mapEl.classList.remove('map-fullscreen');
-                                btnFs.innerHTML = '⛶';
-                                btnFs.title = 'Ampliar mapa';
-                            }}
-                            setTimeout(function() {{ map.invalidateSize(); }}, 100);
+                        let isFsFallback = false;
+                        let savedIframeStyle = null;
+
+                        function findOwnIframe() {{
+                            try {{
+                                const iframes = window.parent.document.querySelectorAll('iframe');
+                                for (const ifr of iframes) {{
+                                    if (ifr.contentWindow === window) return ifr;
+                                }}
+                            }} catch (e) {{}}
+                            return null;
                         }}
+
+                        function applyFallbackExpand(expand) {{
+                            const ifr = findOwnIframe();
+                            if (!ifr) return;
+                            if (expand) {{
+                                if (!savedIframeStyle) {{
+                                    savedIframeStyle = {{
+                                        position: ifr.style.position,
+                                        top: ifr.style.top,
+                                        left: ifr.style.left,
+                                        width: ifr.style.width,
+                                        height: ifr.style.height,
+                                        zIndex: ifr.style.zIndex,
+                                        background: ifr.style.background
+                                    }};
+                                }}
+                                ifr.style.position = 'fixed';
+                                ifr.style.top = '0px';
+                                ifr.style.left = '0px';
+                                ifr.style.width = '100vw';
+                                ifr.style.height = '100vh';
+                                ifr.style.zIndex = '999999';
+                                ifr.style.background = '{THEME["card_bg"]}';
+                            }} else if (savedIframeStyle) {{
+                                ifr.style.position = savedIframeStyle.position;
+                                ifr.style.top = savedIframeStyle.top;
+                                ifr.style.left = savedIframeStyle.left;
+                                ifr.style.width = savedIframeStyle.width;
+                                ifr.style.height = savedIframeStyle.height;
+                                ifr.style.zIndex = savedIframeStyle.zIndex;
+                                ifr.style.background = savedIframeStyle.background;
+                            }}
+                            setTimeout(function() {{ map.invalidateSize(); }}, 120);
+                        }}
+
+                        function toggleFullscreenMap() {{
+                            const ifr = findOwnIframe();
+                            const targetEl = ifr || document.documentElement;
+                            const fsDoc = (ifr && ifr.ownerDocument) ? ifr.ownerDocument : document;
+                            const currentFs = fsDoc.fullscreenElement || fsDoc.webkitFullscreenElement || document.fullscreenElement || document.webkitFullscreenElement;
+
+                            if (!currentFs && !isFsFallback) {{
+                                const req = targetEl.requestFullscreen || targetEl.webkitRequestFullscreen || document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen;
+                                if (req) {{
+                                    Promise.resolve(req.call(targetEl)).catch(function() {{
+                                        isFsFallback = true;
+                                        applyFallbackExpand(true);
+                                    }});
+                                }} else {{
+                                    isFsFallback = true;
+                                    applyFallbackExpand(true);
+                                }}
+                                document.getElementById('btnFsMap').innerHTML = '✕';
+                            }} else {{
+                                const exitReq = fsDoc.exitFullscreen || fsDoc.webkitExitFullscreen || document.exitFullscreen || document.webkitExitFullscreen;
+                                if (currentFs && exitReq) {{
+                                    Promise.resolve(exitReq.call(fsDoc)).catch(function() {{}});
+                                }}
+                                isFsFallback = false;
+                                applyFallbackExpand(false);
+                                document.getElementById('btnFsMap').innerHTML = '⛶';
+                            }}
+                            setTimeout(function() {{ map.invalidateSize(); }}, 150);
+                        }}
+
+                        document.addEventListener('fullscreenchange', function() {{
+                            const active = !!(document.fullscreenElement || isFsFallback);
+                            document.getElementById('btnFsMap').innerHTML = active ? '✕' : '⛶';
+                            setTimeout(function() {{ map.invalidateSize(); }}, 120);
+                        }});
 
                         const polGeojson = {gdf_geojson_clean};
                         const colGeojson = {colonias_geojson_clean};
