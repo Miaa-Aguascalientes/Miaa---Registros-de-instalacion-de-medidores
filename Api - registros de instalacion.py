@@ -2002,11 +2002,23 @@ with tab_principal:
         return float(max(cant_pts, 1))
 
     def _obtener_sector_poligono(row_pol):
-        for col_s in ["Sector", "sector", "Sector_comercial", "SECTOR"]:
+        cols_prioridad = [
+            "Sector_comercial", "sector_comercial", "SECTOR_COMERCIAL",
+            "num_sector", "Num_Sector", "NUM_SECTOR",
+            "id_sector", "ID_SECTOR", "clave_sector", "CLAVE_SECTOR",
+            "Sector", "sector", "SECTOR",
+        ]
+        for col_s in cols_prioridad:
             if col_s in row_pol.index and pd.notna(row_pol[col_s]):
                 val_s = str(row_pol[col_s]).strip()
-                if val_s and val_s.lower() not in ("nan", "none"):
-                    return val_s
+                if val_s and val_s.lower() not in ("nan", "none", "null", ""):
+                    try:
+                        n_sec = int(float(val_s))
+                        if 0 <= n_sec < 100:
+                            return f"{n_sec:02d}"
+                        return str(n_sec)
+                    except Exception:
+                        return val_s
         return "N/D"
 
     if (
