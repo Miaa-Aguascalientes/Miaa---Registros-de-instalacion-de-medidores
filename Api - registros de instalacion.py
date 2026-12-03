@@ -1985,10 +1985,7 @@ with tab_principal:
             else:
                 st.info("No se encontraron datos para los polígonos seleccionados.")
 
-    with col_inf2:
-        col_map_h, col_graf_h = st.columns([2.2, 1])
-
-        with col_map_h:
+    with col_map_h:
             with st.container(border=True):
                 st.markdown(
                     "<p class='section-title'>Mapa de Instalaciones (Externo vs MIAA)</p>",
@@ -2250,21 +2247,32 @@ with tab_principal:
                             cursor: pointer;
                             box-shadow: 0 2px 6px rgba(0,0,0,0.25);
                         }}
-                        .btn-reset-pts {{
+                        .left-actions-stack {{
                             position: absolute;
                             bottom: 10px;
                             left: 10px;
                             z-index: 100000;
+                            display: flex;
+                            flex-direction: column;
+                            gap: 6px;
+                        }}
+                        .btn-map-action {{
                             background: {THEME["card_bg"]};
                             color: {THEME["text"]};
                             border: 1px solid {THEME["border"]};
                             border-radius: 6px;
-                            padding: 4px 10px;
+                            padding: 5px 10px;
                             font-family: sans-serif;
                             font-size: 11px;
                             font-weight: 700;
                             cursor: pointer;
                             box-shadow: 0 2px 6px rgba(0,0,0,0.25);
+                            text-align: left;
+                        }}
+                        .btn-map-action:hover {{
+                            filter: brightness(0.95);
+                        }}
+                        #btnResetPts {{
                             display: none;
                         }}
                         .leaflet-popup-content-wrapper, .leaflet-popup-tip {{
@@ -2277,9 +2285,14 @@ with tab_principal:
                 <body>
                     <div id="map"></div>
                     <button id="btnFsMap" class="btn-fullscreen-map" title="Pantalla completa" onclick="toggleFullscreenMap()">⛶</button>
-                    <button id="btnResetPts" class="btn-reset-pts" onclick="togglePoligono(null, null)">
-                        ✖ Ocultar puntos
-                    </button>
+                    <div class="left-actions-stack">
+                        <button id="btnShowAllPts" class="btn-map-action" onclick="mostrarTodosPuntos()">
+                            Mostrar todos
+                        </button>
+                        <button id="btnResetPts" class="btn-map-action" onclick="togglePoligono(null, null)">
+                            ✖ Ocultar puntos
+                        </button>
+                    </div>
                     <script>
                         const map = L.map('map', {{ preferCanvas: true }}).setView([{map_lat}, {map_lon}], 12);
 
@@ -2507,6 +2520,25 @@ with tab_principal:
                             if (ptsMiaaLayerMap[fid]) {{
                                 ptsMiaaLayerMap[fid].eachLayer(function(l) {{ fgMiaaActivo.addLayer(l); }});
                             }}
+                        }}
+
+                        function mostrarTodosPuntos() {{
+                            if (activoFid) {{
+                                if (badgeElMap[activoFid]) badgeElMap[activoFid].classList.remove('pol-badge-active');
+                                if (polLayerMap[activoFid]) polLayerMap[activoFid].setStyle({{ weight: 1.6, fillOpacity: 0.24 }});
+                                activoFid = null;
+                            }}
+                            fgExtActivo.clearLayers();
+                            fgMiaaActivo.clearLayers();
+                            poligonosData.forEach(function(p) {{
+                                if (ptsExtLayerMap[p.fid]) {{
+                                    ptsExtLayerMap[p.fid].eachLayer(function(l) {{ fgExtActivo.addLayer(l); }});
+                                }}
+                                if (ptsMiaaLayerMap[p.fid]) {{
+                                    ptsMiaaLayerMap[p.fid].eachLayer(function(l) {{ fgMiaaActivo.addLayer(l); }});
+                                }}
+                            }});
+                            document.getElementById('btnResetPts').style.display = 'block';
                         }}
 
                         function togglePoligono(fid, latlngPos) {{
