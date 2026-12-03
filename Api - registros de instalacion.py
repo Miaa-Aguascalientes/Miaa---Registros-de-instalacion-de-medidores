@@ -1837,21 +1837,23 @@ with tab_principal:
 
     st.markdown("<div style='margin-bottom: 8px;'></div>", unsafe_allow_html=True)
 
-    # Fila superior: Instalaciones por Día a la izquierda; Distribución por Tipo de Instalación y Cuadro vs Registro a la derecha
-    col_g1, col_g2, col_g3 = st.columns([2.6, 1.2, 0.9])
+    # Primera fila: Instalaciones por Día a todo el ancho
+    with st.container(border=True):
+        render_grafico_barras_calendario(
+            df_filtrado,
+            col_fecha_dt="fecha_dt",
+            col_valor=None,
+            titulo="Instalaciones por Día",
+            key_prefix="dash_prin_cal",
+            height=225,
+        )
+
+    st.markdown("<div style='margin-bottom: 8px;'></div>", unsafe_allow_html=True)
+
+    # Segunda fila: Distribución por Tipo de Instalación | Cuadro vs Registro | Instalaciones por Mes | Total de Anomalías
+    col_g1, col_g2, col_g3, col_g4 = st.columns([1.35, 0.95, 1.25, 0.95])
 
     with col_g1:
-        with st.container(border=True):
-            render_grafico_barras_calendario(
-                df_filtrado,
-                col_fecha_dt="fecha_dt",
-                col_valor=None,
-                titulo="Instalaciones por Día",
-                key_prefix="dash_prin_cal",
-                height=225,
-            )
-
-    with col_g2:
         with st.container(border=True):
             st.markdown(
                 "<p class='section-title'>Distribución por Tipo de Instalación</p>",
@@ -1905,7 +1907,7 @@ with tab_principal:
                 key=f"dash_prin_tipo_inst_pie_{THEME['modo']}",
             )
 
-    with col_g3:
+    with col_g2:
         with st.container(border=True):
             st.markdown(
                 "<p class='section-title'>Cuadro vs Registro</p>",
@@ -1970,6 +1972,95 @@ with tab_principal:
                 use_container_width=True,
                 key=f"dash_prin_cuadro_vs_reg_{THEME['modo']}",
             )
+
+    with col_g3:
+        with st.container(border=True):
+            st.markdown(
+                "<p class='section-title'>Instalaciones por Mes</p>",
+                unsafe_allow_html=True,
+            )
+
+            if col_fecha_ref and not df.empty and not df["fecha_dt"].isna().all():
+                periodos = df["fecha_dt"].dropna().dt.to_period("M")
+                df_mes = (
+                    periodos.value_counts()
+                    .sort_index()
+                    .rename_axis("Periodo")
+                    .reset_index(name="Cantidad")
+                )
+                meses_es = {
+                    1: "Enero", 2: "Febrero", 3: "Marzo", 4: "Abril",
+                    5: "Mayo", 6: "Junio", 7: "Julio", 8: "Agosto",
+                    9: "Septiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre",
+                }
+                df_mes["Mes"] = df_mes["Periodo"].apply(lambda x: f"{meses_es[x.month]} {x.year}")
+            else:
+                df_mes = pd.DataFrame({"Mes": ["Sin datos"], "Cantidad": [0]})
+
+            colores_barras = [THEME["bar_even"], THEME["bar_odd"]] * ((len(df_mes) // 2) + 1)
+            max_cant = int(df_mes["Cantidad"].max()) if not df_mes.empty else 10
+
+            fig_mes_h = px.bar(
+                df_mes,
+                x="Cantidad",
+                y="Mes",
+                orientation="h",
+                text="Cantidad",
+                color="Mes",
+                color_discrete_sequence=colores_barras,
+            )
+            fig_mes_h.update_traces(
+                textposition="outside",
+                textfont_size=10,
+                textfont_color=THEME["plotly_font"],
+            )
+            aplicar_estilo_plotly(
+                fig_mes_h,
+                margin=dict(t=4, b=4, l=5, r=42),
+                height=245,
+                xaxis=dict(
+                    showgrid=False,
+                    showticklabels=False,
+                    title=None,
+                    range=[0, max_cant * 1.25],
+                ),
+                yaxis=dict(
+                    showgrid=False,
+                    title=None,
+                    tickfont=dict(size=10, color=THEME["plotly_font"]),
+                    categoryorder="array",
+                    categoryarray=df_mes["Mes"].tolist(),
+                ),
+                showlegend=False,
+            )
+            st.plotly_chart(
+                fig_mes_h,
+                use_container_width=True,
+                key=f"dash_prin_instalaciones_mes_{THEME['modo']}",
+            )
+            del df_mes
+
+    with col_g4:
+        with st.container(border=True):
+            st.markdown(
+                "<p class='section-title' style='margin-bottom:8px;'>Total de Anomalías</p>",
+                unsafe_allow_html=True,
+            )
+            total_anomalias_actual = (
+                int((df_filtrado["anomalia_nombre"] != "SIN ANOMALÍA / REGULAR").sum())
+                if not df_filtrado.empty and "anomalia_nombre" in df_filtrado.columns
+                else 0
+            )
+
+            st.markdown(
+                f'<div style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; height: 245px;">'
+                f'<div style="font-size: 42px; color: #e11d48;"><i class="fa-solid fa-triangle-exclamation"></i></div>'
+                f'<div style="font-size: 38px; font-weight: bold; color: {THEME["text"]};">{total_anomalias_actual:,}</div>'
+                f'</div>',
+                unsafe_allow_html=True,
+            )
+
+    st.markdown("<div style='margin-bottom: 8px;'></div>", unsafe_allow_html=True)
 
     def _formato_badge_conteo(n):
         n_int = int(n)
@@ -2233,7 +2324,6 @@ with tab_principal:
         else "null"
     )
 
-    # Fila intermedia: Resumen por Sector | Mapa de Instalaciones (Externo vs MIAA) | Distribución por Nivel Tarifario
     col_res_sec, col_map_h, col_niv_tar = st.columns([1.05, 1.85, 1.35])
 
     with col_res_sec:
