@@ -2244,37 +2244,33 @@ with tab_principal:
                     pct_bar = min(max(pct_val, 0.0), 100.0)
                     col_b = item_s["color"]
                     filas_html.append(
-                        f"""
-                        <div style="display:grid; grid-template-columns: 0.9fr 1fr 1fr 1.15fr; align-items:center; gap:6px; padding:7px 4px; border-bottom:1px solid {THEME["border"]}; font-size:11px;">
-                            <div style="display:flex; align-items:center; gap:6px; font-weight:700; color:{THEME["text"]};">
-                                <span style="width:8px; height:8px; border-radius:50%; background:{col_b}; display:inline-block; flex-shrink:0;"></span>
-                                <span>{item_s["sector"]}</span>
-                            </div>
-                            <div style="text-align:center; color:{THEME["text"]}; opacity:0.85;">{item_s["db"]:,}</div>
-                            <div style="text-align:center; font-weight:700; color:{THEME["text"]};">{item_s["inst"]:,}</div>
-                            <div style="text-align:right;">
-                                <div style="font-weight:700; color:{THEME["text"]}; font-size:10.5px; margin-bottom:2px;">{pct_val:.1f}%</div>
-                                <div style="width:100%; height:5px; border-radius:999px; background:rgba(148,163,184,0.25); overflow:hidden;">
-                                    <div style="width:{pct_bar}%; height:100%; border-radius:999px; background:{col_b};"></div>
-                                </div>
-                            </div>
-                        </div>
-                        """
+                        f'<div style="display:grid; grid-template-columns: 0.9fr 1fr 1fr 1.15fr; align-items:center; gap:6px; padding:7px 4px; border-bottom:1px solid {THEME["border"]}; font-size:11px;">'
+                        f'<div style="display:flex; align-items:center; gap:6px; font-weight:700; color:{THEME["text"]};">'
+                        f'<span style="width:8px; height:8px; border-radius:50%; background:{col_b}; display:inline-block; flex-shrink:0;"></span>'
+                        f'<span>{item_s["sector"]}</span>'
+                        f'</div>'
+                        f'<div style="text-align:center; color:{THEME["text"]}; opacity:0.85;">{item_s["db"]:,}</div>'
+                        f'<div style="text-align:center; font-weight:700; color:{THEME["text"]};">{item_s["inst"]:,}</div>'
+                        f'<div style="text-align:right;">'
+                        f'<div style="font-weight:700; color:{THEME["text"]}; font-size:10.5px; margin-bottom:2px;">{pct_val:.1f}%</div>'
+                        f'<div style="width:100%; height:5px; border-radius:999px; background:rgba(148,163,184,0.25); overflow:hidden;">'
+                        f'<div style="width:{pct_bar}%; height:100%; border-radius:999px; background:{col_b};"></div>'
+                        f'</div>'
+                        f'</div>'
+                        f'</div>'
                     )
-                st.markdown(
-                    f"""
-                    <div style="display:grid; grid-template-columns: 0.9fr 1fr 1fr 1.15fr; gap:6px; padding:4px 4px 6px 4px; border-bottom:1px solid {THEME["border"]}; font-size:10.5px; font-weight:700; color:{THEME["text"]}; opacity:0.85;">
-                        <div>Sector</div>
-                        <div style="text-align:center;">Medidores (BD)</div>
-                        <div style="text-align:center;">Instalados (API)</div>
-                        <div style="text-align:right;">Avance</div>
-                    </div>
-                    <div style="max-height:282px; overflow-y:auto; padding-right:2px;">
-                        {"".join(filas_html)}
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
+                tabla_sectores_html = (
+                    f'<div style="display:grid; grid-template-columns: 0.9fr 1fr 1fr 1.15fr; gap:6px; padding:4px 4px 6px 4px; border-bottom:1px solid {THEME["border"]}; font-size:10.5px; font-weight:700; color:{THEME["text"]}; opacity:0.85;">'
+                    f'<div>Sector</div>'
+                    f'<div style="text-align:center;">Medidores (BD)</div>'
+                    f'<div style="text-align:center;">Instalados (API)</div>'
+                    f'<div style="text-align:right;">Avance</div>'
+                    f'</div>'
+                    f'<div style="max-height:282px; overflow-y:auto; padding-right:2px;">'
+                    f'{"".join(filas_html)}'
+                    f'</div>'
                 )
+                st.markdown(tabla_sectores_html, unsafe_allow_html=True)
             else:
                 st.info("No hay información de sectores disponible.")
 
@@ -2812,12 +2808,10 @@ with tab_principal:
                 )
 
                 st.markdown(
-                    f"""
-                    <div style="display: flex; align-items: center; justify-content: center; gap: 20px; padding: 32px 0;">
-                        <div style="font-size: 38px; color: #e11d48;"><i class="fa-solid fa-triangle-exclamation"></i></div>
-                        <div style="font-size: 36px; font-weight: bold; color: {THEME["text"]};">{total_anomalias_actual:,}</div>
-                    </div>
-                    """,
+                    f'<div style="display: flex; align-items: center; justify-content: center; gap: 20px; padding: 32px 0;">'
+                    f'<div style="font-size: 38px; color: #e11d48;"><i class="fa-solid fa-triangle-exclamation"></i></div>'
+                    f'<div style="font-size: 36px; font-weight: bold; color: {THEME["text"]};">{total_anomalias_actual:,}</div>'
+                    f'</div>',
                     unsafe_allow_html=True,
                 )
 
@@ -2834,6 +2828,7 @@ with tab_principal:
             )
         else:
             st.info("No se encontraron datos para los polígonos seleccionados.")
+            
 # ------------------------------------------------------------------------------
 # SECCIÓN 9.2 PESTAÑA: SEGUIMIENTO DIARIO DE RUTAS E INSTALADORES
 # ------------------------------------------------------------------------------
