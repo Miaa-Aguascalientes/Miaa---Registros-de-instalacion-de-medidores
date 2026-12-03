@@ -1985,7 +1985,10 @@ with tab_principal:
             else:
                 st.info("No se encontraron datos para los polígonos seleccionados.")
 
-    with col_map_h:
+    with col_inf2:
+        col_map_h, col_graf_h = st.columns([2.2, 1])
+
+        with col_map_h:
             with st.container(border=True):
                 st.markdown(
                     "<p class='section-title'>Mapa de Instalaciones (Externo vs MIAA)</p>",
@@ -2679,7 +2682,6 @@ with tab_principal:
                     """,
                     unsafe_allow_html=True,
                 )
-
 
 # ------------------------------------------------------------------------------
 # SECCIÓN 9.2 PESTAÑA: SEGUIMIENTO DIARIO DE RUTAS E INSTALADORES
