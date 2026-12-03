@@ -1797,6 +1797,40 @@ with tab_principal:
     import json as _json
     from streamlit.components.v1 import html as _components_html
 
+    # Paleta azul muy bajito tipo referencia para modo claro y tono azulado sobrio para modo oscuro
+    lienzo_bg = "#eef4fb" if not ES_OSCURO else "#071322"
+    tarjeta_bg = "#ffffff" if not ES_OSCURO else "#0d1f36"
+    tarjeta_borde = "#d6e4f2" if not ES_OSCURO else "#1c385c"
+    texto_prin = "#0f2942" if not ES_OSCURO else "#e6f1ff"
+    grid_azul = "rgba(37, 99, 235, 0.14)" if not ES_OSCURO else "rgba(56, 189, 248, 0.16)"
+    azul_barra_1 = "#1d6fe8" if not ES_OSCURO else "#38bdf8"
+    azul_barra_2 = "#1558bd" if not ES_OSCURO else "#0284c7"
+
+    st.markdown(
+        f"""
+        <style>
+            div[data-testid="stVerticalBlock"]:has(.dash-prin-anchor) {{
+                background: {lienzo_bg};
+                border: 1px solid {tarjeta_borde};
+                border-radius: 14px;
+                padding: 12px 14px;
+            }}
+            div[data-testid="stVerticalBlock"]:has(.dash-prin-anchor) div[data-testid="stVerticalBlockBorderWrapper"] {{
+                background-color: {tarjeta_bg} !important;
+                border: 1px solid {tarjeta_borde} !important;
+                border-radius: 12px !important;
+                box-shadow: 0 2px 8px rgba(15, 41, 66, 0.05) !important;
+            }}
+            div[data-testid="stVerticalBlock"]:has(.dash-prin-anchor) .section-title {{
+                color: {texto_prin} !important;
+                font-weight: 700 !important;
+            }}
+        </style>
+        <div class="dash-prin-anchor" style="display:none;"></div>
+        """,
+        unsafe_allow_html=True,
+    )
+
     sin_coords = (
         int(df_filtrado["latitud"].isna().sum())
         if not df_filtrado.empty and "latitud" in df_filtrado.columns
@@ -1866,17 +1900,17 @@ with tab_principal:
                     .rename_axis("Tipo")
                     .reset_index(name="Cantidad")
                 )
-                colores_pie = [AZUL_TEXTO, "#22c55e", "#f59e0b", "#d400ff", "#f43f5e", "#94a3b8"]
+                colores_pie = [azul_barra_1, "#10b981", "#f59e0b", "#6366f1", "#ec4899", "#94a3b8"]
                 fig_pie = go.Figure(
                     go.Pie(
                         labels=df_tipo_inst["Tipo"],
                         values=df_tipo_inst["Cantidad"],
-                        hole=0.5,
+                        hole=0.52,
                         domain=dict(x=[0.0, 0.62], y=[0.05, 0.95]),
                         textinfo="value+percent",
                         texttemplate="%{value} (%{percent})",
                         textposition="outside",
-                        textfont=dict(color=THEME["plotly_font"], size=9),
+                        textfont=dict(color=texto_prin, size=9),
                         marker=dict(colors=colores_pie),
                         hovertemplate=(
                             "<b>%{label}</b><br>Cantidad: %{value:,}<br>Porcentaje: %{percent}<extra></extra>"
@@ -1885,10 +1919,12 @@ with tab_principal:
                 )
                 del df_tipo_inst
             else:
-                fig_pie = go.Figure(go.Pie(labels=["Sin Datos"], values=[len(df_filtrado)], hole=0.5))
+                fig_pie = go.Figure(go.Pie(labels=["Sin Datos"], values=[len(df_filtrado)], hole=0.52))
 
             aplicar_estilo_plotly(
                 fig_pie,
+                paper_bgcolor="rgba(0,0,0,0)",
+                plot_bgcolor="rgba(0,0,0,0)",
                 margin=dict(t=25, b=25, l=10, r=130),
                 height=245,
                 showlegend=True,
@@ -1898,7 +1934,7 @@ with tab_principal:
                     y=0.5,
                     xanchor="left",
                     x=1.02,
-                    font=dict(size=9, color=THEME["plotly_font"]),
+                    font=dict(size=9, color=texto_prin),
                 ),
             )
             st.plotly_chart(
@@ -1931,26 +1967,28 @@ with tab_principal:
                         go.Pie(
                             labels=["CUADRO", "REGISTRO"],
                             values=[cnt_cuadro, cnt_reg],
-                            hole=0.6,
+                            hole=0.62,
                             textinfo="value+percent",
-                            textfont=dict(color=THEME["plotly_font"], size=10),
+                            textfont=dict(color=texto_prin, size=10),
                             marker=dict(
                                 colors=[
-                                    AZUL_TEXTO,
-                                    "#f43f5e" if ES_OSCURO else "#db2777",
+                                    azul_barra_1,
+                                    "#ec4899" if not ES_OSCURO else "#f43f5e",
                                 ]
                             ),
                         )
                     )
                     aplicar_estilo_plotly(
                         fig_cr,
+                        paper_bgcolor="rgba(0,0,0,0)",
+                        plot_bgcolor="rgba(0,0,0,0)",
                         annotations=[
                             dict(
                                 text=txt_centro,
                                 x=0.5,
                                 y=0.5,
                                 font_size=16,
-                                font_color=THEME["plotly_font"],
+                                font_color=texto_prin,
                                 font_weight="bold",
                                 showarrow=False,
                             )
@@ -1958,14 +1996,14 @@ with tab_principal:
                         margin=dict(t=5, b=5, l=5, r=5),
                         height=245,
                         showlegend=True,
-                        legend=dict(orientation="h", y=-0.2, font=dict(size=9, color=THEME["plotly_font"])),
+                        legend=dict(orientation="h", y=-0.2, font=dict(size=9, color=texto_prin)),
                     )
                 else:
-                    fig_cr = go.Figure(go.Pie(labels=["Sin Datos"], values=[0], hole=0.6))
-                    aplicar_estilo_plotly(fig_cr, height=245)
+                    fig_cr = go.Figure(go.Pie(labels=["Sin Datos"], values=[0], hole=0.62))
+                    aplicar_estilo_plotly(fig_cr, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", height=245)
             else:
-                fig_cr = go.Figure(go.Pie(labels=["Sin Datos"], values=[0], hole=0.6))
-                aplicar_estilo_plotly(fig_cr, height=245)
+                fig_cr = go.Figure(go.Pie(labels=["Sin Datos"], values=[0], hole=0.62))
+                aplicar_estilo_plotly(fig_cr, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", height=245)
 
             st.plotly_chart(
                 fig_cr,
@@ -1997,7 +2035,7 @@ with tab_principal:
             else:
                 df_mes = pd.DataFrame({"Mes": ["Sin datos"], "Cantidad": [0]})
 
-            colores_barras = [THEME["bar_even"], THEME["bar_odd"]] * ((len(df_mes) // 2) + 1)
+            colores_barras = [azul_barra_1, azul_barra_2] * ((len(df_mes) // 2) + 1)
             max_cant = int(df_mes["Cantidad"].max()) if not df_mes.empty else 10
 
             fig_mes_h = px.bar(
@@ -2012,10 +2050,12 @@ with tab_principal:
             fig_mes_h.update_traces(
                 textposition="outside",
                 textfont_size=10,
-                textfont_color=THEME["plotly_font"],
+                textfont_color=texto_prin,
             )
             aplicar_estilo_plotly(
                 fig_mes_h,
+                paper_bgcolor="rgba(0,0,0,0)",
+                plot_bgcolor="rgba(0,0,0,0)",
                 margin=dict(t=4, b=4, l=5, r=42),
                 height=245,
                 xaxis=dict(
@@ -2027,7 +2067,7 @@ with tab_principal:
                 yaxis=dict(
                     showgrid=False,
                     title=None,
-                    tickfont=dict(size=10, color=THEME["plotly_font"]),
+                    tickfont=dict(size=10, color=texto_prin),
                     categoryorder="array",
                     categoryarray=df_mes["Mes"].tolist(),
                 ),
@@ -2055,7 +2095,7 @@ with tab_principal:
             st.markdown(
                 f'<div style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; height: 245px;">'
                 f'<div style="font-size: 42px; color: #e11d48;"><i class="fa-solid fa-triangle-exclamation"></i></div>'
-                f'<div style="font-size: 38px; font-weight: bold; color: {THEME["text"]};">{total_anomalias_actual:,}</div>'
+                f'<div style="font-size: 38px; font-weight: bold; color: {texto_prin};">{total_anomalias_actual:,}</div>'
                 f'</div>',
                 unsafe_allow_html=True,
             )
@@ -2339,23 +2379,23 @@ with tab_principal:
                     pct_bar = min(max(pct_val, 0.0), 100.0)
                     col_b = item_s["color"]
                     filas_html.append(
-                        f'<div style="display:grid; grid-template-columns: 0.9fr 1fr 1fr 1.15fr; align-items:center; gap:6px; padding:7px 4px; border-bottom:1px solid {THEME["border"]}; font-size:11px;">'
-                        f'<div style="display:flex; align-items:center; gap:6px; font-weight:700; color:{THEME["text"]};">'
+                        f'<div style="display:grid; grid-template-columns: 0.9fr 1fr 1fr 1.15fr; align-items:center; gap:6px; padding:7px 4px; border-bottom:1px solid {tarjeta_borde}; font-size:11px;">'
+                        f'<div style="display:flex; align-items:center; gap:6px; font-weight:700; color:{texto_prin};">'
                         f'<span style="width:8px; height:8px; border-radius:50%; background:{col_b}; display:inline-block; flex-shrink:0;"></span>'
                         f'<span>{item_s["sector"]}</span>'
                         f'</div>'
-                        f'<div style="text-align:center; color:{THEME["text"]}; opacity:0.85;">{item_s["db"]:,}</div>'
-                        f'<div style="text-align:center; font-weight:700; color:{THEME["text"]};">{item_s["inst"]:,}</div>'
+                        f'<div style="text-align:center; color:{texto_prin}; opacity:0.85;">{item_s["db"]:,}</div>'
+                        f'<div style="text-align:center; font-weight:700; color:{texto_prin};">{item_s["inst"]:,}</div>'
                         f'<div style="text-align:right;">'
-                        f'<div style="font-weight:700; color:{THEME["text"]}; font-size:10.5px; margin-bottom:2px;">{pct_val:.1f}%</div>'
-                        f'<div style="width:100%; height:5px; border-radius:999px; background:rgba(148,163,184,0.25); overflow:hidden;">'
+                        f'<div style="font-weight:700; color:{texto_prin}; font-size:10.5px; margin-bottom:2px;">{pct_val:.1f}%</div>'
+                        f'<div style="width:100%; height:5px; border-radius:999px; background:rgba(37,99,235,0.16); overflow:hidden;">'
                         f'<div style="width:{pct_bar}%; height:100%; border-radius:999px; background:{col_b};"></div>'
                         f'</div>'
                         f'</div>'
                         f'</div>'
                     )
                 tabla_sectores_html = (
-                    f'<div style="display:grid; grid-template-columns: 0.9fr 1fr 1fr 1.15fr; gap:6px; padding:4px 4px 6px 4px; border-bottom:1px solid {THEME["border"]}; font-size:10.5px; font-weight:700; color:{THEME["text"]}; opacity:0.85;">'
+                    f'<div style="display:grid; grid-template-columns: 0.9fr 1fr 1fr 1.15fr; gap:6px; padding:4px 4px 6px 4px; border-bottom:1px solid {tarjeta_borde}; font-size:10.5px; font-weight:700; color:{texto_prin}; opacity:0.85;">'
                     f'<div>Sector</div>'
                     f'<div style="text-align:center;">Medidores (BD)</div>'
                     f'<div style="text-align:center;">Instalados (API)</div>'
@@ -2394,11 +2434,11 @@ with tab_principal:
                 <style>
                     html, body {{
                         margin: 0; padding: 0; width: 100%; height: 100%;
-                        background: {THEME["card_bg"]};
+                        background: {tarjeta_bg};
                     }}
                     #map {{
                         width: 100%; height: 100%;
-                        background: {THEME["card_bg"]};
+                        background: {tarjeta_bg};
                     }}
                     .leaflet-control-attribution {{ display: none !important; }}
                     .pol-badge-circle {{
@@ -2437,9 +2477,9 @@ with tab_principal:
                         z-index: 100000;
                         width: 32px;
                         height: 32px;
-                        background: {THEME["card_bg"]};
-                        color: {THEME["text"]};
-                        border: 1px solid {THEME["border"]};
+                        background: {tarjeta_bg};
+                        color: {texto_prin};
+                        border: 1px solid {tarjeta_borde};
                         border-radius: 6px;
                         font-family: sans-serif;
                         font-size: 15px;
@@ -2460,9 +2500,9 @@ with tab_principal:
                         gap: 6px;
                     }}
                     .btn-map-action {{
-                        background: {THEME["card_bg"]};
-                        color: {THEME["text"]};
-                        border: 1px solid {THEME["border"]};
+                        background: {tarjeta_bg};
+                        color: {texto_prin};
+                        border: 1px solid {tarjeta_borde};
                         border-radius: 6px;
                         padding: 5px 10px;
                         font-family: sans-serif;
@@ -2540,7 +2580,7 @@ with tab_principal:
                             ifr.style.width = '100vw';
                             ifr.style.height = '100vh';
                             ifr.style.zIndex = '999999';
-                            ifr.style.background = '{THEME["card_bg"]}';
+                            ifr.style.background = '{tarjeta_bg}';
                         }} else if (savedIframeStyle) {{
                             ifr.style.position = savedIframeStyle.position;
                             ifr.style.top = savedIframeStyle.top;
@@ -2609,7 +2649,7 @@ with tab_principal:
 
                     if (colGeojson) {{
                         L.geoJSON(colGeojson, {{
-                            style: {{ color: '{AZUL_TEXTO}', weight: 1.1, fillOpacity: 0.05 }}
+                            style: {{ color: '{azul_barra_1}', weight: 1.1, fillOpacity: 0.05 }}
                         }}).addTo(fgColonias);
                     }}
 
@@ -2844,20 +2884,20 @@ with tab_principal:
                 df_niv = pd.DataFrame({"Nivel": ["Sin Datos"], "Cantidad": [0]})
 
             colores_niv = [
-                "#7dd3fc" if not ES_OSCURO else "#38bdf8",
-                "#c96473",
-                "#d4be72",
-                "#15803d",
-                "#312e81",
-                "#c084fc",
-                "#5eead4",
-                "#a3b18a",
-                "#d8b4fe",
+                "#38bdf8" if not ES_OSCURO else "#7dd3fc",
+                "#f43f5e",
+                "#eab308",
+                "#10b981",
+                "#6366f1",
+                "#a855f7",
+                "#14b8a6",
+                "#84cc16",
+                "#ec4899",
                 "#94a3b8",
                 "#64748b",
-                "#f59e0b",
-                "#ec4899",
-                "#10b981",
+                "#f97316",
+                "#06b6d4",
+                "#22c55e",
             ]
             max_niv = int(df_niv["Cantidad"].max()) if not df_niv.empty else 10
 
@@ -2867,7 +2907,7 @@ with tab_principal:
                     y=df_niv["Cantidad"],
                     text=df_niv["Cantidad"],
                     textposition="outside",
-                    textfont=dict(size=9.5, color=THEME["plotly_font"]),
+                    textfont=dict(size=9.5, color=texto_prin),
                     marker=dict(
                         color=[colores_niv[i % len(colores_niv)] for i in range(len(df_niv))],
                         line=dict(width=0),
@@ -2879,21 +2919,23 @@ with tab_principal:
             )
             aplicar_estilo_plotly(
                 fig_niv,
+                paper_bgcolor="rgba(0,0,0,0)",
+                plot_bgcolor="rgba(0,0,0,0)",
                 margin=dict(t=22, b=75, l=38, r=10),
                 height=320,
                 xaxis=dict(
                     showgrid=False,
                     title=None,
                     tickangle=-35,
-                    tickfont=dict(size=8.5, color=THEME["plotly_font"]),
+                    tickfont=dict(size=8.5, color=texto_prin),
                     categoryorder="array",
                     categoryarray=df_niv["Nivel"].tolist(),
                 ),
                 yaxis=dict(
                     showgrid=True,
-                    gridcolor="rgba(148,163,184,0.22)",
+                    gridcolor=grid_azul,
                     title=None,
-                    tickfont=dict(size=9.5, color=THEME["plotly_font"]),
+                    tickfont=dict(size=9.5, color=texto_prin),
                     range=[0, max_niv * 1.18 if max_niv > 0 else 10],
                 ),
                 showlegend=False,
