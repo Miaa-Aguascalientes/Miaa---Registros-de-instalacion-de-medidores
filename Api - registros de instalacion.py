@@ -2730,7 +2730,7 @@ with tab_principal:
 
         st.markdown("<div style='margin-bottom: 8px;'></div>", unsafe_allow_html=True)
 
-        col_mapa_izq, col_grid_der = st.columns([1.22, 1.78], gap="medium")
+        col_mapa_izq, col_grid_der = st.columns([1.5, 1.5], gap="medium")
 
         with col_mapa_izq:
             with st.container(border=True):
