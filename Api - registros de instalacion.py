@@ -3428,7 +3428,7 @@ with tab_mapa_poligonos:
                             const instVal = Number(pr.instalados_api ?? 0).toLocaleString();
                             const metaVal = Number(pr.Medidores ?? 0).toLocaleString();
                             const popPol =
-                                `<div style="font-size:11px;line-height:1.45;color:{THEME["popup_text"]};">` +
+                                `<div style="font-size:12px;line-height:1.5;color:{THEME["popup_text"]};">` +
                                 `<b>Polígono FID:</b> ${{pr.fid ?? pr.id ?? 'N/D'}}<br>` +
                                 `<b>Sector Comercial:</b> ${{pr.Sector_comercial ?? 'N/D'}}<br>` +
                                 `<b>Colonia:</b> ${{pr.Col_atl ?? pr.NOM_ASEN ?? 'N/D'}}<br>` +
@@ -3482,7 +3482,7 @@ with tab_mapa_poligonos:
         with col_res_pol_tab:
             with st.container(border=True):
                 st.markdown(
-                    "<p class='section-title'>Resumen por Sector</p>",
+                    "<p class='section-title' style='font-size:18px;font-weight:800;margin-bottom:8px;'>Resumen por Sector</p>",
                     unsafe_allow_html=True,
                 )
                 if resumen_sec_tab:
@@ -3492,23 +3492,23 @@ with tab_mapa_poligonos:
                         pct_bar = min(max(pct_val, 0.0), 100.0)
                         col_b = item_s["color"]
                         filas_pol_html.append(
-                            f'<div style="display:grid; grid-template-columns: 0.9fr 1fr 1fr 1.15fr; align-items:center; gap:6px; padding:10px 4px; border-bottom:1px solid {THEME["border"]}; font-size:11.5px;">'
-                            f'<div style="display:flex; align-items:center; gap:6px; font-weight:700; color:{THEME["text"]};">'
-                            f'<span style="width:8px; height:8px; border-radius:50%; background:{col_b}; display:inline-block; flex-shrink:0;"></span>'
+                            f'<div style="display:grid; grid-template-columns: 0.9fr 1fr 1fr 1.15fr; align-items:center; gap:6px; padding:10px 6px; border-bottom:1px solid {THEME["border"]}; font-size:13.5px;">'
+                            f'<div style="display:flex; align-items:center; gap:8px; font-weight:700; font-size:14px; color:{THEME["text"]};">'
+                            f'<span style="width:10px; height:10px; border-radius:50%; background:{col_b}; display:inline-block; flex-shrink:0;"></span>'
                             f'<span>{item_s["sector"]}</span>'
                             f'</div>'
-                            f'<div style="text-align:center; color:{THEME["text"]}; opacity:0.85;">{item_s["db"]:,}</div>'
-                            f'<div style="text-align:center; font-weight:700; color:{THEME["text"]};">{item_s["inst"]:,}</div>'
+                            f'<div style="text-align:center; font-size:13.5px; color:{THEME["text"]}; opacity:0.9;">{item_s["db"]:,}</div>'
+                            f'<div style="text-align:center; font-size:14px; font-weight:700; color:{THEME["text"]};">{item_s["inst"]:,}</div>'
                             f'<div style="text-align:right;">'
-                            f'<div style="font-weight:700; color:{THEME["text"]}; font-size:11px; margin-bottom:2px;">{pct_val:.1f}%</div>'
-                            f'<div style="width:100%; height:6px; border-radius:999px; background:rgba(148,163,184,0.25); overflow:hidden;">'
+                            f'<div style="font-weight:700; color:{THEME["text"]}; font-size:13px; margin-bottom:3px;">{pct_val:.1f}%</div>'
+                            f'<div style="width:100%; height:7px; border-radius:999px; background:rgba(148,163,184,0.25); overflow:hidden;">'
                             f'<div style="width:{pct_bar}%; height:100%; border-radius:999px; background:{col_b};"></div>'
                             f'</div>'
                             f'</div>'
                             f'</div>'
                         )
                     tabla_sec_pol_html = (
-                        f'<div style="display:grid; grid-template-columns: 0.9fr 1fr 1fr 1.15fr; gap:6px; padding:6px 4px 8px 4px; border-bottom:1px solid {THEME["border"]}; font-size:11px; font-weight:700; color:{THEME["text"]}; opacity:0.85;">'
+                        f'<div style="display:grid; grid-template-columns: 0.9fr 1fr 1fr 1.15fr; gap:6px; padding:8px 6px 10px 6px; border-bottom:1px solid {THEME["border"]}; font-size:13px; font-weight:700; color:{THEME["text"]}; opacity:0.9;">'
                         f'<div>Sector</div>'
                         f'<div style="text-align:center;">Medidores (BD)</div>'
                         f'<div style="text-align:center;">Instalados (API)</div>'
