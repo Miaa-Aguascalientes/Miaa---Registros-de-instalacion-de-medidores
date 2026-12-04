@@ -3144,9 +3144,8 @@ with tab_mapa_poligonos:
                 return (0, int(nums[0]), s_clean)
             return (1, 999999, s_clean)
 
-        pts_por_fid_tab = {}
+        conteo_pts_por_fid = {}
         resumen_sec_tab = []
-        pol_js_tab = []
         m_lat_pol, m_lon_pol = float(lat_centro), float(lon_centro)
 
         if gdf_poligonos_mr is not None and not gdf_poligonos_mr.empty:
@@ -3188,78 +3187,8 @@ with tab_mapa_poligonos:
                     predicate="within",
                 )
                 if not joined_tab.empty:
-                    fecha_s = (
-                        pd.to_datetime(df_pol_coords["fechaInstalacion"], errors="coerce")
-                        .dt.strftime("%d/%m/%Y")
-                        .fillna("")
-                        if "fechaInstalacion" in df_pol_coords.columns
-                        else pd.Series("", index=df_pol_coords.index)
-                    )
-                    nom_s = (
-                        df_pol_coords["nombreCliente"].fillna("").astype(str)
-                        if "nombreCliente" in df_pol_coords.columns
-                        else pd.Series("", index=df_pol_coords.index)
-                    )
-                    pred_s = (
-                        df_pol_coords["predio_viv"].fillna("").astype(str)
-                        if "predio_viv" in df_pol_coords.columns
-                        else pd.Series("", index=df_pol_coords.index)
-                    )
-                    dom_s = (
-                        df_pol_coords["domicilio"].fillna("").astype(str)
-                        if "domicilio" in df_pol_coords.columns
-                        else pd.Series("", index=df_pol_coords.index)
-                    )
-                    col_s = (
-                        df_pol_coords["colonia"].fillna("").astype(str)
-                        if "colonia" in df_pol_coords.columns
-                        else pd.Series("", index=df_pol_coords.index)
-                    )
-                    niv_s = (
-                        df_pol_coords["nivel"].fillna("").astype(str)
-                        if "nivel" in df_pol_coords.columns
-                        else pd.Series("", index=df_pol_coords.index)
-                    )
-                    col_ser = next(
-                        (c for c in ["serieMedidor", "serie"] if c in df_pol_coords.columns),
-                        None,
-                    )
-                    ser_s = (
-                        df_pol_coords[col_ser].fillna("").astype(str)
-                        if col_ser
-                        else pd.Series("", index=df_pol_coords.index)
-                    )
-                    lug_s = (
-                        df_pol_coords["tipo_instalacion_nombre"].fillna("").astype(str)
-                        if "tipo_instalacion_nombre" in df_pol_coords.columns
-                        else pd.Series("", index=df_pol_coords.index)
-                    )
-                    ext_s = (
-                        df_pol_coords["usuarioExterno"].fillna(False).astype(bool)
-                        if "usuarioExterno" in df_pol_coords.columns
-                        else pd.Series(False, index=df_pol_coords.index)
-                    )
-
                     for fk, grp in joined_tab.groupby("_fid_key"):
-                        lista_pts = []
-                        for idx_pt in grp.index.unique():
-                            row_pt = df_pol_coords.loc[idx_pt]
-                            es_ext_v = bool(ext_s.loc[idx_pt])
-                            lista_pts.append({
-                                "lat": float(row_pt["latitud"]),
-                                "lon": float(row_pt["longitud"]),
-                                "ext": es_ext_v,
-                                "color": "#f59e0b" if es_ext_v else ("#d400ff" if ES_OSCURO else "#9333ea"),
-                                "nombre": str(nom_s.loc[idx_pt]),
-                                "predio": str(pred_s.loc[idx_pt]),
-                                "dom": str(dom_s.loc[idx_pt]),
-                                "col": str(col_s.loc[idx_pt]),
-                                "niv": str(niv_s.loc[idx_pt]),
-                                "ser": str(ser_s.loc[idx_pt]),
-                                "fec": str(fecha_s.loc[idx_pt]),
-                                "lug": str(lug_s.loc[idx_pt]),
-                            })
-                        pts_por_fid_tab[str(fk)] = lista_pts
+                        conteo_pts_por_fid[str(fk)] = int(grp.index.nunique())
 
             meta_por_fid_tab = {}
             inst_por_fid_tab = {}
@@ -3267,7 +3196,7 @@ with tab_mapa_poligonos:
 
             for _, r_p in gdf_mr_tab.iterrows():
                 fk_p = str(r_p["_fid_key"])
-                cant_p = int(len(pts_por_fid_tab.get(fk_p, [])))
+                cant_p = int(conteo_pts_por_fid.get(fk_p, 0))
                 inst_por_fid_tab[fk_p] = max(inst_por_fid_tab.get(fk_p, 0), cant_p)
 
                 val_med = r_p["Medidores"] if "Medidores" in r_p.index else 0
@@ -3310,12 +3239,13 @@ with tab_mapa_poligonos:
 
             resumen_sec_tab.sort(key=lambda x: _clave_orden_sector(x["sector"]))
 
+            inst_lista_tab = []
             porc_lista_tab = []
             color_pol_lista_tab = []
             for _, r_p in gdf_mr_tab.iterrows():
                 fk_p = str(r_p["_fid_key"])
                 sec_p = sector_por_fid_tab.get(fk_p, "N/D")
-                cant_p = int(len(pts_por_fid_tab.get(fk_p, [])))
+                cant_p = int(conteo_pts_por_fid.get(fk_p, 0))
                 meta_p = int(meta_por_fid_tab.get(fk_p, 0))
                 pct_p = (
                     pct_por_sector_tab.get(sec_p)
@@ -3323,33 +3253,16 @@ with tab_mapa_poligonos:
                     else (round((cant_p / meta_p) * 100.0, 1) if meta_p > 0 else 0.0)
                 )
                 col_p = color_por_sector_tab.get(sec_p, _color_semaforo_pol(pct_p))
+                inst_lista_tab.append(cant_p)
                 porc_lista_tab.append(pct_p)
                 color_pol_lista_tab.append(col_p)
 
-                geom_p = r_p.geometry
-                if geom_p is not None and not geom_p.is_empty:
-                    pt_rep = geom_p.representative_point()
-                    pol_js_tab.append({
-                        "fid": fk_p,
-                        "lat": float(pt_rep.y),
-                        "lon": float(pt_rep.x),
-                        "cant": cant_p,
-                        "porc": pct_p,
-                        "color": col_p,
-                        "puntos": pts_por_fid_tab.get(fk_p, []),
-                    })
-
+            gdf_mr_tab["instalados_api"] = inst_lista_tab
             gdf_mr_tab["porc_instalacion"] = porc_lista_tab
             gdf_mr_tab["color_avance"] = color_pol_lista_tab
             pol_geojson_str = gdf_mr_tab.drop(columns=["_fid_key", "geom"], errors="ignore").to_json()
         else:
             pol_geojson_str = "null"
-
-        col_geojson_tab_str = (
-            gdf_colonias.to_json()
-            if gdf_colonias is not None and not gdf_colonias.empty
-            else "null"
-        )
 
         api_key_pol = "cb1_26ji_1_864817f3cb73c0bdbe0daccd"
         tile_osm_pol = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
@@ -3394,34 +3307,6 @@ with tab_mapa_poligonos:
                     cursor: pointer;
                     box-shadow: 0 2px 6px rgba(0,0,0,0.25);
                 }}
-                .left-actions-stack {{
-                    position: absolute;
-                    bottom: 10px;
-                    left: 10px;
-                    z-index: 100000;
-                    display: flex;
-                    flex-direction: column;
-                    gap: 6px;
-                }}
-                .btn-map-action {{
-                    background: {THEME["card_bg"]};
-                    color: {THEME["text"]};
-                    border: 1px solid {THEME["border"]};
-                    border-radius: 6px;
-                    padding: 5px 10px;
-                    font-family: sans-serif;
-                    font-size: 11px;
-                    font-weight: 700;
-                    cursor: pointer;
-                    box-shadow: 0 2px 6px rgba(0,0,0,0.25);
-                    text-align: left;
-                }}
-                .btn-map-action:hover {{
-                    filter: brightness(0.95);
-                }}
-                #btnOcultarPtsPol {{
-                    display: none;
-                }}
                 .leaflet-popup-content-wrapper, .leaflet-popup-tip {{
                     background-color: {THEME["popup_bg"]} !important;
                     color: {THEME["popup_text"]} !important;
@@ -3432,14 +3317,6 @@ with tab_mapa_poligonos:
         <body>
             <div id="map_pol_tab"></div>
             <button id="btnFsMapPol" class="btn-fullscreen-map" title="Pantalla completa" onclick="toggleFullscreenMapPol()">⛶</button>
-            <div class="left-actions-stack">
-                <button id="btnMostrarTodosPol" class="btn-map-action" onclick="mostrarTodosPuntosPol()">
-                    Mostrar todos
-                </button>
-                <button id="btnOcultarPtsPol" class="btn-map-action" onclick="ocultarPuntosPol()">
-                    ✕ Ocultar puntos
-                </button>
-            </div>
             <script>
                 const mapPol = L.map('map_pol_tab', {{ preferCanvas: true }}).setView([{m_lat_pol}, {m_lon_pol}], 12);
 
@@ -3534,56 +3411,9 @@ with tab_mapa_poligonos:
                 }});
 
                 const polGeojsonTab = {pol_geojson_str};
-                const colGeojsonTab = {col_geojson_tab_str};
-                const poligonosTabData = {_json_pol.dumps(pol_js_tab)};
 
-                const fgPolTab = L.layerGroup().addTo(mapPol);
-                const fgColoniasTab = L.layerGroup();
-                const fgPuntosExtTab = L.layerGroup().addTo(mapPol);
-                const fgPuntosMiaaTab = L.layerGroup().addTo(mapPol);
-
-                if (colGeojsonTab) {{
-                    L.geoJSON(colGeojsonTab, {{
-                        style: {{ color: '{AZUL_TEXTO}', weight: 1.1, fillOpacity: 0.05 }}
-                    }}).addTo(fgColoniasTab);
-                }}
-
-                const ptsExtPorFidTab = {{}};
-                const ptsMiaaPorFidTab = {{}};
-
-                poligonosTabData.forEach(function(p) {{
-                    const gExt = [];
-                    const gMiaa = [];
-                    (p.puntos || []).forEach(function(pt) {{
-                        const popPt =
-                            `<div style="font-size:11px;line-height:1.4;color:{THEME["popup_text"]};">` +
-                            `<b>Información del Servicio</b><br>` +
-                            `<b>Nombre:</b> ${{pt.nombre}}<br>` +
-                            `<b>Número de Predio:</b> ${{pt.predio}}<br>` +
-                            `<b>Domicilio:</b> ${{pt.dom}}<br>` +
-                            `<b>Colonia:</b> ${{pt.col}}<br>` +
-                            `<b>Nivel:</b> ${{pt.niv}}<br>` +
-                            `<b>Serie del Medidor:</b> ${{pt.ser}}<br>` +
-                            `<b>Fecha de Instalación:</b> ${{pt.fec}}<br>` +
-                            `<b>Lugar de Instalación:</b> ${{pt.lug}}` +
-                            `</div>`;
-                        const cm = L.circleMarker([pt.lat, pt.lon], {{
-                            radius: 3.5,
-                            color: pt.color,
-                            fillColor: pt.color,
-                            fillOpacity: 0.9,
-                            weight: 1
-                        }}).bindPopup(popPt, {{ maxWidth: 280 }});
-                        if (pt.ext) gExt.push(cm);
-                        else gMiaa.push(cm);
-                    }});
-                    ptsExtPorFidTab[p.fid] = gExt;
-                    ptsMiaaPorFidTab[p.fid] = gMiaa;
-                }});
-
-                let polGeoLayerTab = null;
                 if (polGeojsonTab) {{
-                    polGeoLayerTab = L.geoJSON(polGeojsonTab, {{
+                    const polLayer = L.geoJSON(polGeojsonTab, {{
                         style: function(feat) {{
                             const pr = feat.properties || {{}};
                             const pctVal = Number(pr.porc_instalacion ?? 0);
@@ -3598,36 +3428,24 @@ with tab_mapa_poligonos:
                         }},
                         onEachFeature: function(feat, layer) {{
                             const pr = feat.properties || {{}};
+                            const instVal = Number(pr.instalados_api ?? 0).toLocaleString();
+                            const metaVal = Number(pr.Medidores ?? 0).toLocaleString();
                             const popPol =
-                                `<div style="font-size:11px;line-height:1.4;color:{THEME["popup_text"]};">` +
+                                `<div style="font-size:11px;line-height:1.45;color:{THEME["popup_text"]};">` +
                                 `<b>Polígono FID:</b> ${{pr.fid ?? pr.id ?? 'N/D'}}<br>` +
                                 `<b>Sector Comercial:</b> ${{pr.Sector_comercial ?? 'N/D'}}<br>` +
                                 `<b>Colonia:</b> ${{pr.Col_atl ?? pr.NOM_ASEN ?? 'N/D'}}<br>` +
-                                `<b>Meta (BD):</b> ${{pr.Medidores ?? 0}}<br>` +
+                                `<b>Meta (BD):</b> ${{metaVal}}<br>` +
+                                `<b>Instalados (API):</b> ${{instVal}}<br>` +
                                 `<b>Avance:</b> ${{pr.porc_instalacion ?? 0}}%` +
                                 `</div>`;
                             layer.bindPopup(popPol, {{ maxWidth: 280 }});
                         }}
-                    }}).addTo(fgPolTab);
-                }}
+                    }}).addTo(mapPol);
 
-                function mostrarTodosPuntosPol() {{
-                    fgPuntosExtTab.clearLayers();
-                    fgPuntosMiaaTab.clearLayers();
-                    poligonosTabData.forEach(function(p) {{
-                        (ptsExtPorFidTab[p.fid] || []).forEach(function(l) {{ fgPuntosExtTab.addLayer(l); }});
-                        (ptsMiaaPorFidTab[p.fid] || []).forEach(function(l) {{ fgPuntosMiaaTab.addLayer(l); }});
-                    }});
-                    if (polGeoLayerTab && polGeoLayerTab.getBounds().isValid()) {{
-                        mapPol.fitBounds(polGeoLayerTab.getBounds(), {{ padding: [12, 12] }});
+                    if (polLayer.getBounds().isValid()) {{
+                        mapPol.fitBounds(polLayer.getBounds(), {{ padding: [12, 12] }});
                     }}
-                    document.getElementById('btnOcultarPtsPol').style.display = 'block';
-                }}
-
-                function ocultarPuntosPol() {{
-                    fgPuntosExtTab.clearLayers();
-                    fgPuntosMiaaTab.clearLayers();
-                    document.getElementById('btnOcultarPtsPol').style.display = 'none';
                 }}
 
                 L.control.layers(
@@ -3637,12 +3455,7 @@ with tab_mapa_poligonos:
                         "Satélite con Calles": baseSatPol,
                         "Vista Clara": baseLightPol
                     }},
-                    {{
-                        "Polígonos de Instalación": fgPolTab,
-                        "Polígonos de Colonias": fgColoniasTab,
-                        "Instalaciones Externo": fgPuntosExtTab,
-                        "Instalaciones MIAA": fgPuntosMiaaTab
-                    }},
+                    {{}},
                     {{ position: 'topleft' }}
                 ).addTo(mapPol);
             </script>
