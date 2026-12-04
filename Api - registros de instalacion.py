@@ -1718,12 +1718,14 @@ else:
 
 (
     tab_principal,
+    tab_mapa_poligonos,
     tab_rutas_diarias,
     tab_anomalias,
     tab_tabla,
     tab_sheets_interno,
 ) = st.tabs([
     "📊 Dashboard Principal",
+    "🗺️ Mapa Polígonos",
     "🛣️ Seguimiento Diario por Usuario / Ruta",
     "⚠️ Análisis de Anomalías",
     "📋 Tabla Base de Datos Completa",
@@ -3100,7 +3102,164 @@ with tab_principal:
         _fragmento_principal(filtro_personal_prin)
     else:
         _pintar_dashboard_unico(filtro_personal_prin)
-            
+
+# ------------------------------------------------------------------------------
+# SECCIÓN 8.5 PESTAÑA: MAPA POLÍGONOS
+# ------------------------------------------------------------------------------
+with tab_mapa_poligonos:
+    st.markdown(
+        "<p class='section-title-xl'>🗺️ Mapa de Polígonos de Instalación</p>",
+        unsafe_allow_html=True,
+    )
+
+    if filtro_personal_prin == "Miaa":
+        df_pol_vista = (
+            df_filtrado.iloc[~df_filtrado["usuarioExterno"].to_numpy(dtype=bool)]
+            if not df_filtrado.empty and "usuarioExterno" in df_filtrado.columns
+            else df_filtrado
+        )
+    elif filtro_personal_prin == "Externo":
+        df_pol_vista = (
+            df_filtrado.iloc[df_filtrado["usuarioExterno"].to_numpy(dtype=bool)]
+            if not df_filtrado.empty and "usuarioExterno" in df_filtrado.columns
+            else df_filtrado
+        )
+    else:
+        df_pol_vista = df_filtrado
+
+    df_pol_coords = (
+        df_pol_vista.dropna(subset=["latitud", "longitud"])
+        if not df_pol_vista.empty and "latitud" in df_pol_vista.columns and "longitud" in df_pol_vista.columns
+        else df_pol_vista.iloc[0:0]
+    )
+
+    coords_tuple_pol = (
+        tuple(
+            (float(a), float(b))
+            for a, b in zip(df_pol_coords["latitud"].to_numpy(), df_pol_coords["longitud"].to_numpy())
+        )
+        if not df_pol_coords.empty
+        else ()
+    )
+    conteo_pol_fids = calcular_conteo_por_fid(
+        tuple(fids_disponibles),
+        coords_tuple_pol,
+        tuple(poligonos_coords_list),
+    )
+
+    if not df_pol_coords.empty:
+        m_lat_pol = float(df_pol_coords["latitud"].mean())
+        m_lon_pol = float(df_pol_coords["longitud"].mean())
+    elif lat_acumuladas and lon_acumuladas:
+        m_lat_pol = float(np.mean(lat_acumuladas))
+        m_lon_pol = float(np.mean(lon_acumuladas))
+    else:
+        m_lat_pol, m_lon_pol = lat_centro, lon_centro
+
+    col_mp_mapa, col_mp_tabla = st.columns([1.75, 1.25])
+
+    with col_mp_mapa:
+        with st.container(border=True):
+            st.markdown(
+                "<p class='section-title'>Cobertura Geoespacial por Polígono</p>",
+                unsafe_allow_html=True,
+            )
+            mapa_pol_tab = folium.Map(
+                location=[m_lat_pol, m_lon_pol],
+                zoom_start=12,
+                tiles=None,
+                prefer_canvas=True,
+            )
+            agregar_capas_base(mapa_pol_tab)
+
+            if gdf_poligonos_mr is not None and not gdf_poligonos_mr.empty:
+                folium.GeoJson(
+                    gdf_poligonos_mr,
+                    name="Polígonos Instalación MR",
+                    style_function=lambda x: {
+                        "fillColor": AZUL_TEXTO,
+                        "color": THEME["pol_line"],
+                        "weight": 1.6,
+                        "fillOpacity": 0.22,
+                    },
+                    highlight_function=lambda x: {
+                        "fillColor": THEME["pol_hi_fill"],
+                        "color": THEME["pol_hi_line"],
+                        "weight": 2.5,
+                        "fillOpacity": 0.38,
+                    },
+                ).add_to(mapa_pol_tab)
+
+            if gdf_colonias is not None and not gdf_colonias.empty:
+                folium.GeoJson(
+                    gdf_colonias,
+                    name="Polígonos de Colonias",
+                    style_function=lambda x: {
+                        "fillColor": "transparent",
+                        "color": AZUL_TEXTO,
+                        "weight": 1.0,
+                        "fillOpacity": 0.04,
+                    },
+                ).add_to(mapa_pol_tab)
+
+            for _, row_pt in df_pol_coords.iterrows():
+                es_ext_pt = bool(row_pt.get("usuarioExterno", False))
+                col_pt = "#f59e0b" if es_ext_pt else ("#d400ff" if ES_OSCURO else "#9333ea")
+                popup_pt = (
+                    f"<div style='font-size:11px;line-height:1.4;color:{THEME['popup_text']};'>"
+                    f"<b>Predio:</b> {row_pt.get('predio_viv', 'N/A')}<br>"
+                    f"<b>Colonia:</b> {row_pt.get('colonia', 'N/A')}<br>"
+                    f"<b>Instalador:</b> {row_pt.get('usuarioNombre', 'N/A')}<br>"
+                    f"<b>Tipo:</b> {'Externo' if es_ext_pt else 'MIAA'}"
+                    f"</div>"
+                )
+                folium.CircleMarker(
+                    location=[float(row_pt["latitud"]), float(row_pt["longitud"])],
+                    radius=3.5,
+                    color=col_pt,
+                    fill=True,
+                    fill_color=col_pt,
+                    fill_opacity=0.85,
+                    popup=folium.Popup(popup_pt, max_width=260),
+                ).add_to(mapa_pol_tab)
+
+            folium.LayerControl(position="topleft").add_to(mapa_pol_tab)
+            render_st_folium_seguro(
+                mapa_pol_tab,
+                width=750,
+                height=430,
+                key=f"mapa_poligonos_tab_{filtro_personal_prin}_{len(df_pol_coords)}",
+            )
+            del mapa_pol_tab
+
+    with col_mp_tabla:
+        with st.container(border=True):
+            st.markdown(
+                "<p class='section-title'>Resumen por Polígono</p>",
+                unsafe_allow_html=True,
+            )
+            if poligonos_procesados:
+                filas_pol = []
+                for fk in fids_disponibles:
+                    info_p = poligonos_procesados.get(fk)
+                    if not info_p:
+                        continue
+                    inst_p = int(conteo_pol_fids.get(fk, 0))
+                    meta_p = int(info_p.get("medidores_db", 0))
+                    pct_p = round((inst_p / meta_p) * 100.0, 2) if meta_p > 0 else 0.0
+                    filas_pol.append({
+                        "Polígono (FID)": fk,
+                        "Sector": _limpiar_sector(info_p.get("sector", "N/D")),
+                        "Meta": meta_p,
+                        "Instalados": inst_p,
+                        "% Avance": f"{pct_p}%",
+                    })
+                df_res_pol = pd.DataFrame(filas_pol)
+                st.dataframe(df_res_pol, use_container_width=True, hide_index=True, height=430)
+                del df_res_pol
+            else:
+                st.info("No hay polígonos disponibles para mostrar.")
+
 # ------------------------------------------------------------------------------
 # SECCIÓN 9.2 PESTAÑA: SEGUIMIENTO DIARIO DE RUTAS E INSTALADORES
 # ------------------------------------------------------------------------------
