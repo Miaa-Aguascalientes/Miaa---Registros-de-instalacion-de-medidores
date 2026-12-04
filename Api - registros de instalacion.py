@@ -3146,7 +3146,7 @@ with tab_mapa_poligonos:
 
         conteo_pts_por_fid = {}
         resumen_sec_tab = []
-        m_lat_pol, m_lon_pol = float(lat_centro), float(lon_centro)
+        m_lat_pol, m_lon_pol = 21.8853, -102.2916
 
         if gdf_poligonos_mr is not None and not gdf_poligonos_mr.empty:
             gdf_mr_tab = gdf_poligonos_mr.copy()
@@ -3164,9 +3164,6 @@ with tab_mapa_poligonos:
                     return s_id
 
             gdf_mr_tab["_fid_key"] = [_fid_norm_tab(r) for _, r in gdf_mr_tab.iterrows()]
-            bounds_tab = gdf_mr_tab.total_bounds
-            m_lon_pol = float((bounds_tab[0] + bounds_tab[2]) / 2.0)
-            m_lat_pol = float((bounds_tab[1] + bounds_tab[3]) / 2.0)
 
             if not df_pol_coords.empty:
                 gdf_pts_tab = gpd.GeoDataFrame(
@@ -3443,8 +3440,25 @@ with tab_mapa_poligonos:
                         }}
                     }}).addTo(mapPol);
 
-                    if (polLayer.getBounds().isValid()) {{
-                        mapPol.fitBounds(polLayer.getBounds(), {{ padding: [12, 12] }});
+                    const validBounds = [];
+                    polLayer.eachLayer(function(lyr) {{
+                        if (lyr.getBounds && lyr.getBounds().isValid()) {{
+                            const b = lyr.getBounds();
+                            const c = b.getCenter();
+                            if (c.lat >= 21.70 && c.lat <= 22.05 && c.lng >= -102.45 && c.lng <= -102.10) {{
+                                validBounds.push(b);
+                            }}
+                        }}
+                    }});
+
+                    if (validBounds.length > 0) {{
+                        let merged = validBounds[0];
+                        for (let i = 1; i < validBounds.length; i++) {{
+                            merged.extend(validBounds[i]);
+                        }}
+                        mapPol.fitBounds(merged, {{ padding: [20, 20], maxZoom: 13 }});
+                    }} else {{
+                        mapPol.setView([{m_lat_pol}, {m_lon_pol}], 12);
                     }}
                 }}
 
@@ -3517,6 +3531,8 @@ with tab_mapa_poligonos:
                 _components_html_pol(mapa_pol_html, height=650, scrolling=False)
     else:
         st.info("No hay polígonos disponibles para mostrar en el mapa.")
+
+        
 # ------------------------------------------------------------------------------
 # SECCIÓN 9.2 PESTAÑA: SEGUIMIENTO DIARIO DE RUTAS E INSTALADORES
 # ------------------------------------------------------------------------------
