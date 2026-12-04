@@ -1719,7 +1719,8 @@ else:
 (
     tab_principal,
     tab_rutas_diarias,
-    tab_mapa_poligonos,
+    tab_poligonos,
+    tab_personal,
     tab_anomalias,
     tab_tabla,
     tab_sheets_interno,
@@ -1727,6 +1728,7 @@ else:
     "📊 Dashboard Principal",
     "🛣️ Seguimiento Diario por Usuario / Ruta",
     "🗺️ Mapa Polígonos",
+    "👥 Personal (Externo y MIAA)",
     "⚠️ Análisis de Anomalías",
     "📋 Tabla Base de Datos Completa",
     "📑 Registro de instalaciones interno",
@@ -3357,22 +3359,22 @@ with tab_rutas_diarias:
     rk1, rk2, rk3, rk4 = st.columns(4)
     with rk1:
         st.markdown(
-            render_metric_card("Instalaciones del Día", f"{tot_inst_ruta:,}", "fa-solid fa-route", "#0284c7"),
+            f"""<div class="metric-card"><div class="metric-icon-box" style="color: #0284c7;"><i class="fa-solid fa-route"></i></div><div class="metric-content"><div class="metric-title">Instalaciones del Día</div><div class="metric-value">{tot_inst_ruta:,}</div></div></div>""",
             unsafe_allow_html=True,
         )
     with rk2:
         st.markdown(
-            render_metric_card("Instaladores Activos", f"{tot_instaladores_act:,}", "fa-solid fa-user-check", "#16a34a"),
+            f"""<div class="metric-card"><div class="metric-icon-box" style="color: #16a34a;"><i class="fa-solid fa-user-check"></i></div><div class="metric-content"><div class="metric-title">Instaladores Activos</div><div class="metric-value">{tot_instaladores_act:,}</div></div></div>""",
             unsafe_allow_html=True,
         )
     with rk3:
         st.markdown(
-            render_metric_card("Prom. por Instalador", f"{prom_inst_persona}", "fa-solid fa-calculator", "#d97706"),
+            f"""<div class="metric-card"><div class="metric-icon-box" style="color: #d97706;"><i class="fa-solid fa-calculator"></i></div><div class="metric-content"><div class="metric-title">Prom. por Instalador</div><div class="metric-value">{prom_inst_persona}</div></div></div>""",
             unsafe_allow_html=True,
         )
     with rk4:
         st.markdown(
-            render_metric_card("Jornada Detectada", f"{rango_horario_str}", "fa-solid fa-clock", "#9333ea"),
+            f"""<div class="metric-card"><div class="metric-icon-box" style="color: #9333ea;"><i class="fa-solid fa-clock"></i></div><div class="metric-content"><div class="metric-title">Jornada Detectada</div><div class="metric-value">{rango_horario_str}</div></div></div>""",
             unsafe_allow_html=True,
         )
 
@@ -3708,9 +3710,9 @@ with tab_rutas_diarias:
             else:
                 st.info("No hay instaladores activos en el mapa.")
 
-    # ========================================================================================
-    # SECCIÓN 9.3 TABLA: DETALLE CRONOLÓGICO DE INSTALACIONES DE LA RUTA (CON NÚMERO DE PUNTO) 
-    # ========================================================================================
+    # ==============================================================================
+    # TABLA: DETALLE CRONOLÓGICO DE INSTALACIONES DE LA RUTA (CON NÚMERO DE PUNTO)
+    # ==============================================================================
     st.markdown("<div style='margin-top: 15px;'></div>", unsafe_allow_html=True)
     with st.container(border=True):
         st.markdown(
@@ -3795,22 +3797,22 @@ with tab_anomalias:
     a_k1, a_k2, a_k3, a_k4 = st.columns(4)
     with a_k1:
         st.markdown(
-            render_metric_card("Total con Anomalía", f"{total_anomalias_reg:,}", "fa-solid fa-triangle-exclamation", "#e11d48"),
+            f"""<div class="metric-card"><div class="metric-icon-box" style="color: #e11d48;"><i class="fa-solid fa-triangle-exclamation"></i></div><div class="metric-content"><div class="metric-title">Total con Anomalía</div><div class="metric-value">{total_anomalias_reg:,}</div></div></div>""",
             unsafe_allow_html=True,
         )
     with a_k2:
         st.markdown(
-            render_metric_card("Tipos de Anomalías", f"{tipos_unicos_anomalias:,}", "fa-solid fa-list-check", "#d97706"),
+            f"""<div class="metric-card"><div class="metric-icon-box" style="color: #d97706;"><i class="fa-solid fa-list-check"></i></div><div class="metric-content"><div class="metric-title">Tipos de Anomalías</div><div class="metric-value">{tipos_unicos_anomalias:,}</div></div></div>""",
             unsafe_allow_html=True,
         )
     with a_k3:
         st.markdown(
-            render_metric_card("% Incidencia", f"{pct_anomalias}%", "fa-solid fa-percent", "#9333ea"),
+            f"""<div class="metric-card"><div class="metric-icon-box" style="color: #9333ea;"><i class="fa-solid fa-percent"></i></div><div class="metric-content"><div class="metric-title">% Incidencia</div><div class="metric-value">{pct_anomalias}%</div></div></div>""",
             unsafe_allow_html=True,
         )
     with a_k4:
         st.markdown(
-            render_metric_card("Instalaciones Regulares", f"{(total_reg_anom_tab - total_anomalias_reg):,}", "fa-solid fa-clipboard-check", "#0284c7"),
+            f"""<div class="metric-card"><div class="metric-icon-box" style="color: #0284c7;"><i class="fa-solid fa-clipboard-check"></i></div><div class="metric-content"><div class="metric-title">Instalaciones Regulares</div><div class="metric-value">{(total_reg_anom_tab - total_anomalias_reg):,}</div></div></div>""",
             unsafe_allow_html=True,
         )
 
@@ -3930,6 +3932,689 @@ with tab_anomalias:
         )
 
 # ------------------------------------------------------------------------------
+# SECCIÓN 11 PESTAÑA: MAPA DE POLÍGONOS DE INSTALACIÓN
+# ------------------------------------------------------------------------------
+with tab_poligonos:
+    col_c_izq, col_c_centro, col_c_der = st.columns([0.22, 0.52, 0.26])
+
+    with col_c_izq:
+        with st.container(border=True):
+            st.markdown(
+                "<p class='section-title'>Seleccionar Polígonos (FID)</p>",
+                unsafe_allow_html=True,
+            )
+
+            b_col1, b_col2 = st.columns(2)
+            if b_col1.button("Todos", key="btn_all_fids_ref"):
+                for f_id in fids_disponibles:
+                    st.session_state[f"map_fid_chk_{f_id}"] = True
+            if b_col2.button("Ninguno", key="btn_none_fids_ref"):
+                for f_id in fids_disponibles:
+                    st.session_state[f"map_fid_chk_{f_id}"] = False
+
+            busqueda_fid = st.text_input(
+                "Buscar FID...",
+                placeholder="Buscar FID...",
+                label_visibility="collapsed",
+            )
+            st.markdown("<div style='margin-bottom: 4px;'></div>", unsafe_allow_html=True)
+
+            with st.container(height=390):
+                fids_seleccionados_mapa = []
+                for f_id in fids_disponibles:
+                    if f"map_fid_chk_{f_id}" not in st.session_state:
+                        st.session_state[f"map_fid_chk_{f_id}"] = True
+
+                    if busqueda_fid and busqueda_fid.lower() not in str(f_id).lower():
+                        continue
+
+                    inst_cnt_local = conteo_medidores_instalados.get(f_id, 0)
+                    if st.checkbox(f"FID {f_id} ({inst_cnt_local})", key=f"map_fid_chk_{f_id}"):
+                        fids_seleccionados_mapa.append(f_id)
+
+    with col_c_centro:
+        with st.container(border=True):
+            st.markdown(
+                "<p style='font-size:12px; font-weight:bold; margin-bottom:2px;'>Mapa de Polígonos de Instalación</p>",
+                unsafe_allow_html=True,
+            )
+
+            m_p_lat = sum(lat_acumuladas) / len(lat_acumuladas) if lat_acumuladas else 21.8853
+            m_p_lon = sum(lon_acumuladas) / len(lon_acumuladas) if lon_acumuladas else -102.2916
+
+            pydeck_data = []
+            for f_id in fids_seleccionados_mapa:
+                datos = poligonos_procesados.get(f_id)
+                if not datos:
+                    continue
+                inst_count = conteo_medidores_instalados.get(f_id, 0)
+                polygon_coords_lon_lat = [[coord[1], coord[0]] for coord in datos["coordenadas"]]
+
+                if inst_count == 0:
+                    color = [239, 68, 68, 190]
+                    elevation = 15
+                elif inst_count >= max_inst_val * 0.5:
+                    color = [34, 197, 94, 190]
+                    elevation = float(inst_count * 10 + 40)
+                else:
+                    color = [234, 179, 8, 190]
+                    elevation = float(inst_count * 10 + 25)
+
+                pydeck_data.append({
+                    "polygon": polygon_coords_lon_lat,
+                    "elevation": elevation,
+                    "color": color,
+                    "fid": str(f_id),
+                    "sector": str(datos["sector"]),
+                    "instalados": int(inst_count),
+                    "medidores_db": int(datos["medidores_db"]),
+                })
+
+            line_rgba = [96, 165, 250, 200] if ES_OSCURO else [2, 86, 208, 180]
+            layer = pdk.Layer(
+                "PolygonLayer",
+                pydeck_data,
+                get_polygon="polygon",
+                get_elevation="elevation",
+                get_fill_color="color",
+                get_line_color=line_rgba,
+                line_width_min_pixels=1,
+                extruded=True,
+                pickable=True,
+                auto_highlight=True,
+            )
+
+            r = pdk.Deck(
+                map_style=THEME["pydeck_style"],
+                layers=[layer],
+                initial_view_state=pdk.ViewState(
+                    latitude=m_p_lat, longitude=m_p_lon, zoom=11.5, pitch=45, bearing=0
+                ),
+                tooltip={
+                    "html": (
+                        "<b>Polígono FID: {fid}</b><br/>Sector: {sector}"
+                        "<br/>Medidores Instalados: {instalados}<br/>Medidores DB: {medidores_db}"
+                    ),
+                    "style": {
+                        "backgroundColor": THEME["pydeck_tip_bg"],
+                        "color": THEME["pydeck_tip_text"],
+                        "border": f"1px solid {THEME['border']}",
+                        "fontSize": "11px",
+                        "padding": "6px",
+                        "borderRadius": "4px",
+                    },
+                },
+            )
+
+            st.pydeck_chart(r, use_container_width=True, height=520)
+            del pydeck_data, layer, r
+
+    with col_c_der:
+        with st.container(border=True):
+            st.markdown(
+                "<p style='font-size:14px; font-weight:bold; margin-bottom:8px;'>Resumen por Sector</p>",
+                unsafe_allow_html=True,
+            )
+
+            st.markdown(
+                f"""
+                <div style="display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: {THEME['legend_text_sec']}; font-weight: bold; border-bottom: 1px solid {THEME['border']}; padding-bottom: 6px; margin-bottom: 8px;">
+                    <div style="width: 25%;">Sector</div>
+                    <div style="width: 25%; text-align: center;">Medidores (BD)</div>
+                    <div style="width: 25%; text-align: center;">Instalados (API)</div>
+                    <div style="width: 25%; text-align: right;">Avance</div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+
+            if not df_poligonos.empty and "Sector_comercial" in df_poligonos.columns:
+                df_fids_unicos = (
+                    df_poligonos.groupby(["FID", "Sector_comercial"], as_index=False)["Medidores"]
+                    .first()
+                )
+                df_fids_unicos["f_id"] = df_fids_unicos["FID"].apply(
+                    lambda x: str(int(float(x))) if str(x).replace(".", "", 1).isdigit() else str(x)
+                )
+                df_fids_unicos["Medidores_num"] = pd.to_numeric(
+                    df_fids_unicos["Medidores"], errors="coerce"
+                ).fillna(0)
+                df_fids_unicos["inst_fid"] = df_fids_unicos["f_id"].map(conteo_medidores_instalados).fillna(0)
+
+                df_resumen_sectores = df_fids_unicos.groupby("Sector_comercial", as_index=False).agg(
+                    med_db=("Medidores_num", "sum"),
+                    med_inst=("inst_fid", "sum"),
+                )
+                df_resumen_sectores["med_db"] = df_resumen_sectores["med_db"].astype(int)
+                df_resumen_sectores["med_inst"] = df_resumen_sectores["med_inst"].astype(int)
+                df_resumen_sectores["avance"] = np.where(
+                    df_resumen_sectores["med_db"] > 0,
+                    np.round((df_resumen_sectores["med_inst"] / df_resumen_sectores["med_db"]) * 100.0, 1),
+                    0.0,
+                )
+                df_resumen_sectores = df_resumen_sectores.sort_values(by="avance", ascending=False)
+
+                for _, row_sec in df_resumen_sectores.iterrows():
+                    s_nombre = row_sec["Sector_comercial"]
+                    s_med_db = int(row_sec["med_db"])
+                    s_med_instalados = int(row_sec["med_inst"])
+                    s_avance = float(row_sec["avance"])
+                    s_avance_cap = min(s_avance, 100.0)
+
+                    dot_color = (
+                        "#22c55e" if s_avance >= 80.0 else ("#ef4444" if s_avance <= 40.0 else "#eab308")
+                    ) if ES_OSCURO else (
+                        "#16a34a" if s_avance >= 80.0 else ("#dc2626" if s_avance <= 40.0 else "#ca8a04")
+                    )
+
+                    st.markdown(
+                        f"""
+                        <div style="display: flex; justify-content: space-between; align-items: center; font-size: 13px; margin-bottom: 10px; border-bottom: 1px solid {THEME['border_soft']}; padding-bottom: 8px;">
+                            <div style="width: 25%; display: flex; align-items: center; gap: 8px; color: {THEME['text']}; font-weight: bold; font-size: 14px;">
+                                <span style="width: 10px; height: 10px; background-color: {dot_color}; border-radius: 50%; display: inline-block;"></span>
+                                {s_nombre}
+                            </div>
+                            <div style="width: 25%; color: {THEME['text_muted']}; text-align: center; font-weight: 600; font-size: 13px;">{s_med_db:,}</div>
+                            <div style="width: 25%; color: {THEME['text']}; text-align: center; font-weight: bold; font-size: 13px;">{s_med_instalados:,}</div>
+                            <div style="width: 25%; text-align: right;">
+                                <div style="font-size: 12px; color: {THEME['text']}; font-weight: bold; margin-bottom: 3px;">{s_avance}%</div>
+                                <div style="background-color: {THEME['border']}; border-radius: 4px; width: 100%; height: 8px; overflow: hidden;">
+                                    <div style="background-color: {dot_color}; width: {s_avance_cap}%; height: 100%; border-radius: 4px;"></div>
+                                </div>
+                            </div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+                del df_fids_unicos, df_resumen_sectores
+            else:
+                st.info("Sin datos de sectores disponibles.")
+
+    with st.container(border=True):
+        st.markdown(
+            "<p class='section-title'>Detalle de Polígonos de Instalación y Conteo de Medidores</p>",
+            unsafe_allow_html=True,
+        )
+
+        resumen_poligonos = []
+        for f_id in fids_seleccionados_mapa:
+            datos = poligonos_procesados.get(f_id)
+            if not datos:
+                continue
+            med_db = datos["medidores_db"]
+            inst_count = conteo_medidores_instalados.get(f_id, 0)
+            pct_avance_pol = round((inst_count / med_db * 100), 2) if med_db > 0 else 0.0
+            try:
+                fid_val = int(float(datos.get("fid")))
+            except Exception:
+                fid_val = datos.get("fid")
+
+            resumen_poligonos.append({
+                "FID": fid_val,
+                "Sector Comercial": datos["sector"],
+                "Área (km²)": datos["area"],
+                "Medidores (DB)": med_db,
+                "Medidores Instalados (API)": inst_count,
+                "Avance (%)": f"{pct_avance_pol}%",
+                "Vértices Totales": datos["vertis"],
+            })
+
+        if resumen_poligonos:
+            df_resumen_tabla = pd.DataFrame(resumen_poligonos)
+            df_resumen_tabla["FID_num"] = pd.to_numeric(df_resumen_tabla["FID"], errors="coerce")
+            df_resumen_tabla = df_resumen_tabla.sort_values(by="FID_num").drop(columns=["FID_num"])
+        else:
+            df_resumen_tabla = pd.DataFrame(
+                columns=[
+                    "FID", "Sector Comercial", "Área (km²)",
+                    "Medidores (DB)", "Medidores Instalados (API)",
+                    "Avance (%)", "Vértices Totales",
+                ]
+            )
+
+        st.dataframe(df_resumen_tabla, use_container_width=True, hide_index=True, height=250)
+        del resumen_poligonos, df_resumen_tabla
+
+# ------------------------------------------------------------------------------
+# SECCIÓN 12 PESTAÑA: PERSONAL (EXTERNO Y MIAA)
+# ------------------------------------------------------------------------------
+with tab_personal:
+    st.markdown(
+        "<p class='section-title-xl' style='margin-bottom:5px;'>👥 Resumen General de Instalaciones por Tipo de Personal</p>",
+        unsafe_allow_html=True,
+    )
+    st.markdown(
+        f"<p style='font-size:13px; color: {THEME['text_muted']}; margin-bottom:15px;'>Comparativa y desglose operacional entre Personal Externo y Personal Interno MIAA.</p>",
+        unsafe_allow_html=True,
+    )
+
+    sub_ext, sub_miaa_int = st.tabs(["👷 Personal Externo", "👤 Personal MIAA"])
+
+    with sub_ext:
+        ext_total = len(df_externo)
+        ext_sin_coord = (
+            int(df_externo["latitud"].isna().sum())
+            if not df_externo.empty and "latitud" in df_externo.columns
+            else 0
+        )
+        ext_colonias = (
+            int(df_externo["colonia"].nunique())
+            if not df_externo.empty and "colonia" in df_externo.columns
+            else 0
+        )
+
+        e_k1, e_k2, e_k3 = st.columns(3)
+        with e_k1:
+            st.markdown(
+                f"""<div class="metric-card"><div class="metric-icon-box" style="color: #d97706;"><i class="fa-solid fa-hard-hat"></i></div><div class="metric-content"><div class="metric-title">Total Instalados (Externo)</div><div class="metric-value">{ext_total:,}</div></div></div>""",
+                unsafe_allow_html=True,
+            )
+        with e_k2:
+            st.markdown(
+                f"""<div class="metric-card"><div class="metric-icon-box" style="color: #0284c7;"><i class="fa-solid fa-map-location-dot"></i></div><div class="metric-content"><div class="metric-title">Colonias Atendidas</div><div class="metric-value">{ext_colonias:,}</div></div></div>""",
+                unsafe_allow_html=True,
+            )
+        with e_k3:
+            st.markdown(
+                f"""<div class="metric-card"><div class="metric-icon-box" style="color: #64748b;"><i class="fa-solid fa-triangle-exclamation"></i></div><div class="metric-content"><div class="metric-title">Sin Coordenadas</div><div class="metric-value">{ext_sin_coord:,}</div></div></div>""",
+                unsafe_allow_html=True,
+            )
+
+        st.markdown("<div style='margin-bottom: 10px;'></div>", unsafe_allow_html=True)
+        col_ex_left, col_ex_right = st.columns([1.1, 1.3])
+
+        with col_ex_left:
+            with st.container(border=True):
+                st.markdown(
+                    "<p class='section-title'>Instalaciones por Día (Externo)</p>",
+                    unsafe_allow_html=True,
+                )
+                if col_fecha_ref and not df_externo.empty and not df_externo["fecha_dt"].isna().all():
+                    df_ed = (
+                        df_externo["fecha_dt"]
+                        .dt.date.value_counts()
+                        .sort_index()
+                        .rename_axis("fecha_dia")
+                        .reset_index(name="size")
+                    )
+                    df_ed["fecha_dia"] = pd.to_datetime(df_ed["fecha_dia"]).dt.strftime("%d/%m/%Y")
+                    fig_ext_dia = px.bar(
+                        df_ed, x="fecha_dia", y="size", text="size",
+                        color_discrete_sequence=["#f59e0b" if ES_OSCURO else "#d97706"],
+                    )
+                    del df_ed
+                else:
+                    fig_ext_dia = px.bar(
+                        pd.DataFrame({"Aviso": ["Sin datos"], "Valor": [0]}),
+                        x="Aviso", y="Valor", text="Valor",
+                        color_discrete_sequence=["#f59e0b" if ES_OSCURO else "#d97706"],
+                    )
+
+                fig_ext_dia.update_traces(
+                    textposition="outside",
+                    textfont_size=10,
+                    textfont_color=THEME["plotly_font"],
+                )
+                aplicar_estilo_plotly(
+                    fig_ext_dia,
+                    margin=dict(t=30, b=5, l=5, r=5),
+                    height=210,
+                    xaxis_title=None,
+                    yaxis_title=None,
+                    yaxis=dict(gridcolor=THEME["plotly_grid"]),
+                )
+                st.plotly_chart(
+                    fig_ext_dia,
+                    use_container_width=True,
+                    key=f"ext_instalaciones_dia_{THEME['modo']}",
+                )
+
+            with st.container(border=True):
+                st.markdown(
+                    "<p class='section-title'>Distribución por Nivel Tarifario (Externo)</p>",
+                    unsafe_allow_html=True,
+                )
+                if not df_externo.empty and "nivel" in df_externo.columns:
+                    df_ext_nivel = (
+                        df_externo["nivel"]
+                        .fillna("SIN NIVEL")
+                        .value_counts()
+                        .rename_axis("Nivel")
+                        .reset_index(name="Cantidad")
+                    )
+                    fig_ext_niv = px.bar(
+                        df_ext_nivel, x="Nivel", y="Cantidad", text="Cantidad", color="Nivel",
+                        color_discrete_sequence=px.colors.qualitative.Safe,
+                    )
+                    fig_ext_niv.update_traces(
+                        textposition="outside",
+                        textfont_size=10,
+                        textfont_color=THEME["plotly_font"],
+                    )
+                    del df_ext_nivel
+                else:
+                    fig_ext_niv = px.bar(
+                        pd.DataFrame({"Nivel": ["Sin datos"], "Cantidad": [0]}),
+                        x="Nivel", y="Cantidad", text="Cantidad",
+                    )
+
+                aplicar_estilo_plotly(
+                    fig_ext_niv,
+                    margin=dict(t=30, b=5, l=5, r=5),
+                    height=210,
+                    xaxis_title=None,
+                    yaxis_title=None,
+                    yaxis=dict(gridcolor=THEME["plotly_grid"]),
+                    showlegend=False,
+                )
+                st.plotly_chart(
+                    fig_ext_niv,
+                    use_container_width=True,
+                    key=f"ext_nivel_tarifario_{THEME['modo']}",
+                )
+
+        with col_ex_right:
+            with st.container(border=True):
+                st.markdown(
+                    "<p class='section-title'>Mapa de Instalaciones - Personal Externo</p>",
+                    unsafe_allow_html=True,
+                )
+                df_ext_map = (
+                    df_externo.dropna(subset=["latitud", "longitud"])
+                    if (
+                        not df_externo.empty
+                        and "latitud" in df_externo.columns
+                        and "longitud" in df_externo.columns
+                    )
+                    else pd.DataFrame(columns=["latitud", "longitud"])
+                )
+                m_lat = float(df_ext_map["latitud"].mean()) if not df_ext_map.empty else lat_centro
+                m_lon = float(df_ext_map["longitud"].mean()) if not df_ext_map.empty else lon_centro
+
+                mapa_ext = folium.Map(location=[m_lat, m_lon], zoom_start=12, tiles=None, prefer_canvas=True)
+                agregar_capas_base(mapa_ext)
+
+                if not df_ext_map.empty:
+                    color_ext_pt = "#f59e0b" if ES_OSCURO else "#d97706"
+                    for lat_v, lon_v in zip(df_ext_map["latitud"].to_numpy(), df_ext_map["longitud"].to_numpy()):
+                        folium.CircleMarker(
+                            location=[float(lat_v), float(lon_v)],
+                            radius=2.5, color=color_ext_pt, fill=True, fill_color=color_ext_pt, fill_opacity=0.75,
+                        ).add_to(mapa_ext)
+
+                folium.LayerControl(position="topleft").add_to(mapa_ext)
+                render_st_folium_seguro(
+                    mapa_ext, width=700, height=460, key=f"mapa_externo_unificado_{len(df_ext_map)}"
+                )
+                del mapa_ext
+
+        st.markdown(
+            "<p class='section-title-lg' style='margin-top:15px;'>Tabla de Registros - Personal Externo</p>",
+            unsafe_allow_html=True,
+        )
+        if not df_externo.empty:
+            terminos_excluidos = [
+                "foto", "fecharegistro", "fechamodificacion", "uuid",
+                "horafin", "lecturaanterior", "lecturaactual", "folio",
+                "fecha_dt", "semana", "fecha_dia", "anio_mes", "periodo_mes",
+            ]
+            cols_ext_keep = [
+                c for c in df_externo.columns
+                if not any(term in c.lower() for term in terminos_excluidos)
+            ]
+            df_tabla_ext = filtrar_por_texto(
+                df_externo[cols_ext_keep],
+                st.text_input(
+                    "Buscar en Personal Externo...",
+                    placeholder="Ej. Predio, Nombre, Serie...",
+                    key="filtro_ext_global",
+                ),
+            )
+            if "fechaInstalacion" in df_tabla_ext.columns:
+                df_tabla_ext = df_tabla_ext.assign(
+                    fechaInstalacion=pd.to_datetime(df_tabla_ext["fechaInstalacion"], errors="coerce").dt.strftime("%d/%m/%Y %H:%M:%S")
+                )
+
+            total_reg_ext = len(df_tabla_ext)
+            if total_reg_ext > 0:
+                tam_pag_ext = 10
+                tot_pag_ext = math.ceil(total_reg_ext / tam_pag_ext)
+                col_p1, col_p2 = st.columns([2, 1])
+                with col_p1:
+                    pag_ext_act = st.selectbox(
+                        "Hoja / Página (Externo)",
+                        options=list(range(1, tot_pag_ext + 1)),
+                        format_func=lambda x: f"Hoja {x} de {tot_pag_ext} (Registros {(x-1)*tam_pag_ext + 1} al {min(x*tam_pag_ext, total_reg_ext)})",
+                        key="pag_ext_sel",
+                    )
+                with col_p2:
+                    st.markdown(
+                        f"<div style='margin-top: 28px; font-size: 13px; color: {THEME['tab_active_text']}; font-weight: bold;'>Mostrando 10 por hoja</div>",
+                        unsafe_allow_html=True,
+                    )
+
+                i_ini = (pag_ext_act - 1) * tam_pag_ext
+                i_fin = i_ini + tam_pag_ext
+                st.dataframe(df_tabla_ext.iloc[i_ini:i_fin], use_container_width=True, hide_index=True)
+            else:
+                st.info("No se encontraron registros en Personal Externo.")
+            del df_tabla_ext
+        else:
+            st.info("No hay registros disponibles para Personal Externo.")
+
+    with sub_miaa_int:
+        miaa_total = len(df_miaa_pers)
+        miaa_sin_coord = (
+            int(df_miaa_pers["latitud"].isna().sum())
+            if not df_miaa_pers.empty and "latitud" in df_miaa_pers.columns
+            else 0
+        )
+        miaa_colonias = (
+            int(df_miaa_pers["colonia"].nunique())
+            if not df_miaa_pers.empty and "colonia" in df_miaa_pers.columns
+            else 0
+        )
+
+        m_k1, m_k2, m_k3 = st.columns(3)
+        with m_k1:
+            st.markdown(
+                f"""<div class="metric-card"><div class="metric-icon-box" style="color: #16a34a;"><i class="fa-solid fa-building-user"></i></div><div class="metric-content"><div class="metric-title">Total Instalados (MIAA)</div><div class="metric-value">{miaa_total:,}</div></div></div>""",
+                unsafe_allow_html=True,
+            )
+        with m_k2:
+            st.markdown(
+                f"""<div class="metric-card"><div class="metric-icon-box" style="color: #0284c7;"><i class="fa-solid fa-map-location-dot"></i></div><div class="metric-content"><div class="metric-title">Colonias Atendidas</div><div class="metric-value">{miaa_colonias:,}</div></div></div>""",
+                unsafe_allow_html=True,
+            )
+        with m_k3:
+            st.markdown(
+                f"""<div class="metric-card"><div class="metric-icon-box" style="color: #64748b;"><i class="fa-solid fa-triangle-exclamation"></i></div><div class="metric-content"><div class="metric-title">Sin Coordenadas</div><div class="metric-value">{miaa_sin_coord:,}</div></div></div>""",
+                unsafe_allow_html=True,
+            )
+
+        st.markdown("<div style='margin-bottom: 10px;'></div>", unsafe_allow_html=True)
+        col_mi_left, col_mi_right = st.columns([1.1, 1.3])
+
+        with col_mi_left:
+            with st.container(border=True):
+                st.markdown(
+                    "<p class='section-title'>Instalaciones por Día (MIAA)</p>",
+                    unsafe_allow_html=True,
+                )
+                if col_fecha_ref and not df_miaa_pers.empty and not df_miaa_pers["fecha_dt"].isna().all():
+                    df_md = (
+                        df_miaa_pers["fecha_dt"]
+                        .dt.date.value_counts()
+                        .sort_index()
+                        .rename_axis("fecha_dia")
+                        .reset_index(name="size")
+                    )
+                    df_md["fecha_dia"] = pd.to_datetime(df_md["fecha_dia"]).dt.strftime("%d/%m/%Y")
+                    fig_miaa_dia = px.bar(
+                        df_md, x="fecha_dia", y="size", text="size",
+                        color_discrete_sequence=["#22c55e" if ES_OSCURO else "#16a34a"],
+                    )
+                    del df_md
+                else:
+                    fig_miaa_dia = px.bar(
+                        pd.DataFrame({"Aviso": ["Sin datos"], "Valor": [0]}),
+                        x="Aviso", y="Valor", text="Valor",
+                        color_discrete_sequence=["#22c55e" if ES_OSCURO else "#16a34a"],
+                    )
+
+                fig_miaa_dia.update_traces(
+                    textposition="outside",
+                    textfont_size=10,
+                    textfont_color=THEME["plotly_font"],
+                )
+                aplicar_estilo_plotly(
+                    fig_miaa_dia,
+                    margin=dict(t=30, b=5, l=5, r=5),
+                    height=210,
+                    xaxis_title=None,
+                    yaxis_title=None,
+                    yaxis=dict(gridcolor=THEME["plotly_grid"]),
+                )
+                st.plotly_chart(
+                    fig_miaa_dia,
+                    use_container_width=True,
+                    key=f"grafico_miaa_dia_unico_{THEME['modo']}",
+                )
+
+            with st.container(border=True):
+                st.markdown(
+                    "<p class='section-title'>Distribución por Nivel Tarifario (MIAA)</p>",
+                    unsafe_allow_html=True,
+                )
+                if not df_miaa_pers.empty and "nivel" in df_miaa_pers.columns:
+                    df_miaa_nivel = (
+                        df_miaa_pers["nivel"]
+                        .fillna("SIN NIVEL")
+                        .value_counts()
+                        .rename_axis("Nivel")
+                        .reset_index(name="Cantidad")
+                    )
+                    fig_miaa_niv = px.bar(
+                        df_miaa_nivel, x="Nivel", y="Cantidad", text="Cantidad", color="Nivel",
+                        color_discrete_sequence=px.colors.qualitative.Set2,
+                    )
+                    fig_miaa_niv.update_traces(
+                        textposition="outside",
+                        textfont_size=10,
+                        textfont_color=THEME["plotly_font"],
+                    )
+                    del df_miaa_nivel
+                else:
+                    fig_miaa_niv = px.bar(
+                        pd.DataFrame({"Nivel": ["Sin datos"], "Cantidad": [0]}),
+                        x="Nivel", y="Cantidad", text="Cantidad",
+                    )
+
+                aplicar_estilo_plotly(
+                    fig_miaa_niv,
+                    margin=dict(t=30, b=5, l=5, r=5),
+                    height=210,
+                    xaxis_title=None,
+                    yaxis_title=None,
+                    yaxis=dict(gridcolor=THEME["plotly_grid"]),
+                    showlegend=False,
+                )
+                st.plotly_chart(
+                    fig_miaa_niv,
+                    use_container_width=True,
+                    key=f"grafico_miaa_nivel_unico_{THEME['modo']}",
+                )
+
+        with col_mi_right:
+            with st.container(border=True):
+                st.markdown(
+                    "<p class='section-title'>Mapa de Instalaciones - Personal MIAA</p>",
+                    unsafe_allow_html=True,
+                )
+                df_miaa_map = (
+                    df_miaa_pers.dropna(subset=["latitud", "longitud"])
+                    if (
+                        not df_miaa_pers.empty
+                        and "latitud" in df_miaa_pers.columns
+                        and "longitud" in df_miaa_pers.columns
+                    )
+                    else pd.DataFrame(columns=["latitud", "longitud"])
+                )
+                mm_lat = float(df_miaa_map["latitud"].mean()) if not df_miaa_map.empty else lat_centro
+                mm_lon = float(df_miaa_map["longitud"].mean()) if not df_miaa_map.empty else lon_centro
+
+                mapa_miaa_pers = folium.Map(location=[mm_lat, mm_lon], zoom_start=12, tiles=None, prefer_canvas=True)
+                agregar_capas_base(mapa_miaa_pers)
+
+                if not df_miaa_map.empty:
+                    color_miaa_pt = "#22c55e" if ES_OSCURO else "#16a34a"
+                    for lat_v, lon_v in zip(df_miaa_map["latitud"].to_numpy(), df_miaa_map["longitud"].to_numpy()):
+                        folium.CircleMarker(
+                            location=[float(lat_v), float(lon_v)],
+                            radius=2.5, color=color_miaa_pt, fill=True, fill_color=color_miaa_pt, fill_opacity=0.75,
+                        ).add_to(mapa_miaa_pers)
+
+                folium.LayerControl(position="topleft").add_to(mapa_miaa_pers)
+                render_st_folium_seguro(
+                    mapa_miaa_pers, width=700, height=460, key=f"mapa_miaa_personal_unificado_{len(df_miaa_map)}"
+                )
+                del mapa_miaa_pers
+
+        st.markdown(
+            "<p class='section-title-lg' style='margin-top:15px;'>Tabla de Registros - Personal MIAA</p>",
+            unsafe_allow_html=True,
+        )
+        if not df_miaa_pers.empty:
+            terminos_excluidos = [
+                "foto", "fecharegistro", "fechamodificacion", "uuid",
+                "horafin", "lecturaanterior", "lecturaactual", "folio",
+                "fecha_dt", "semana", "fecha_dia", "anio_mes", "periodo_mes",
+            ]
+            cols_miaa_keep = [
+                c for c in df_miaa_pers.columns
+                if not any(term in c.lower() for term in terminos_excluidos)
+            ]
+            df_tabla_miaa = filtrar_por_texto(
+                df_miaa_pers[cols_miaa_keep],
+                st.text_input(
+                    "Buscar en Personal MIAA...",
+                    placeholder="Ej. Predio, Nombre, Serie...",
+                    key="filtro_miaa_global",
+                ),
+            )
+            if "fechaInstalacion" in df_tabla_miaa.columns:
+                df_tabla_miaa = df_tabla_miaa.assign(
+                    fechaInstalacion=pd.to_datetime(df_tabla_miaa["fechaInstalacion"], errors="coerce").dt.strftime("%d/%m/%Y %H:%M:%S")
+                )
+
+            total_reg_miaa = len(df_tabla_miaa)
+            if total_reg_miaa > 0:
+                tam_pag_miaa = 10
+                tot_pag_miaa = math.ceil(total_reg_miaa / tam_pag_miaa)
+                col_m1, col_m2 = st.columns([2, 1])
+                with col_m1:
+                    pag_miaa_act = st.selectbox(
+                        "Hoja / Página (MIAA)",
+                        options=list(range(1, tot_pag_miaa + 1)),
+                        format_func=lambda x: f"Hoja {x} de {tot_pag_miaa} (Registros {(x-1)*tam_pag_miaa + 1} al {min(x*tam_pag_miaa, total_reg_miaa)})",
+                        key="pag_miaa_sel",
+                    )
+                with col_m2:
+                    st.markdown(
+                        f"<div style='margin-top: 28px; font-size: 13px; color: {THEME['tab_active_text']}; font-weight: bold;'>Mostrando 10 por hoja</div>",
+                        unsafe_allow_html=True,
+                    )
+
+                i_ini_m = (pag_miaa_act - 1) * tam_pag_miaa
+                i_fin_m = i_ini_m + tam_pag_miaa
+                st.dataframe(df_tabla_miaa.iloc[i_ini_m:i_fin_m], use_container_width=True, hide_index=True)
+            else:
+                st.info("No se encontraron registros en Personal MIAA.")
+            del df_tabla_miaa
+        else:
+            st.info("No hay registros disponibles para Personal MIAA.")
+
+# ------------------------------------------------------------------------------
 # SECCIÓN 13 Y 14 PESTAÑA: TABLA BASE DE DATOS COMPLETA (PG VECTORIZADO)
 # ------------------------------------------------------------------------------
 with tab_tabla:
@@ -4003,19 +4688,19 @@ with tab_tabla:
 
     with k_col1:
         st.markdown(
-            render_metric_card("Total Registros (1 y 2)", f"{total_registros_tabla:,}", "fa-solid fa-table-list", "#0284c7"),
+            f"""<div class="metric-card"><div class="metric-icon-box" style="color: #0284c7;"><i class="fa-solid fa-table-list"></i></div><div class="metric-content"><div class="metric-title">Total Registros (1 y 2)</div><div class="metric-value">{total_registros_tabla:,}</div></div></div>""",
             unsafe_allow_html=True,
         )
 
     with k_col2:
         st.markdown(
-            render_metric_card("Etapa 1", f"{total_etapa_1:,}", "fa-solid fa-circle-dot", "#ca8a04"),
+            f"""<div class="metric-card"><div class="metric-icon-box" style="color: #ca8a04;"><i class="fa-solid fa-circle-dot"></i></div><div class="metric-content"><div class="metric-title">Etapa 1</div><div class="metric-value">{total_etapa_1:,}</div></div></div>""",
             unsafe_allow_html=True,
         )
 
     with k_col3:
         st.markdown(
-            render_metric_card("Etapa 2", f"{total_etapa_2:,}", "fa-solid fa-circle-dot", "#16a34a"),
+            f"""<div class="metric-card"><div class="metric-icon-box" style="color: #16a34a;"><i class="fa-solid fa-circle-dot"></i></div><div class="metric-content"><div class="metric-title">Etapa 2</div><div class="metric-value">{total_etapa_2:,}</div></div></div>""",
             unsafe_allow_html=True,
         )
 
@@ -4200,42 +4885,61 @@ with tab_sheets_interno:
 
         with k_s1:
             st.markdown(
-                render_metric_card("Medidores Instalados", f"{total_medidores_sheets:,}", "fa-solid fa-gauge", "#0284c7"),
+                f"""<div class="metric-card"><div class="metric-icon-box" style="color: #0284c7;"><i class="fa-solid fa-gauge"></i></div><div class="metric-content"><div class="metric-title">Medidores Instalados</div><div class="metric-value">{total_medidores_sheets:,}</div></div></div>""",
                 unsafe_allow_html=True,
             )
 
         with k_s2:
             st.markdown(
-                render_metric_card("Promedio Diario", f"{promedio_diario:,.1f}", "fa-solid fa-chart-line", "#16a34a"),
+                f"""<div class="metric-card"><div class="metric-icon-box" style="color: #16a34a;"><i class="fa-solid fa-chart-line"></i></div><div class="metric-content"><div class="metric-title">Promedio Diario</div><div class="metric-value">{promedio_diario:,.1f}</div></div></div>""",
                 unsafe_allow_html=True,
             )
 
         with k_s3:
             st.markdown(
-                render_metric_card("Máximo en un Día", f"{max_diario:,}", "fa-solid fa-arrow-trend-up", "#d97706"),
+                f"""<div class="metric-card"><div class="metric-icon-box" style="color: #d97706;"><i class="fa-solid fa-arrow-trend-up"></i></div><div class="metric-content"><div class="metric-title">Máximo en un Día</div><div class="metric-value">{max_diario:,}</div></div></div>""",
                 unsafe_allow_html=True,
             )
 
         with k_s4:
             st.markdown(
-                render_metric_card("Mínimo en un Día", f"{min_diario:,}", "fa-solid fa-arrow-trend-down", "#e11d48"),
+                f"""<div class="metric-card"><div class="metric-icon-box" style="color: #e11d48;"><i class="fa-solid fa-arrow-trend-down"></i></div><div class="metric-content"><div class="metric-title">Mínimo en un Día</div><div class="metric-value">{min_diario:,}</div></div></div>""",
                 unsafe_allow_html=True,
             )
 
         st.markdown("<div style='margin-bottom: 12px;'></div>", unsafe_allow_html=True)
 
         with st.container(border=True):
-            df_sheets_plot = df_sheets_interno.copy()
-            df_sheets_plot["_fecha_dt_s"] = fecha_dt_sheets
-            render_grafico_barras_calendario(
-                df_sheets_plot,
-                col_fecha_dt="_fecha_dt_s",
-                col_valor=col_inst_sheets,
-                titulo="Instalaciones por Día",
-                key_prefix="sheets_cal",
-                height=280,
+            st.markdown(
+                "<p class='section-title'>Instalaciones por Día</p>",
+                unsafe_allow_html=True,
             )
-            del df_sheets_plot
+            if col_fecha_sheets and col_inst_sheets:
+                fig_bar_inst = px.bar(
+                    df_sheets_interno,
+                    x=col_fecha_sheets,
+                    y=col_inst_sheets,
+                    text=col_inst_sheets,
+                    color_discrete_sequence=[AZUL_TEXTO],
+                )
+                fig_bar_inst.update_traces(
+                    textposition="outside",
+                    textfont_size=10,
+                    textfont_color=THEME["plotly_font"],
+                )
+                aplicar_estilo_plotly(
+                    fig_bar_inst,
+                    margin=dict(t=20, b=5, l=5, r=5),
+                    height=300,
+                    xaxis_title=None,
+                    yaxis_title=None,
+                    yaxis=dict(gridcolor=THEME["plotly_grid"]),
+                )
+                st.plotly_chart(
+                    fig_bar_inst,
+                    use_container_width=True,
+                    key=f"sheets_inst_dia_{THEME['modo']}",
+                )
 
         st.markdown("<div style='margin-bottom: 10px;'></div>", unsafe_allow_html=True)
 
@@ -4415,3 +5119,17 @@ with tab_sheets_interno:
         st.warning(
             "No se pudo cargar la información de la hoja 'Instalaciones' del archivo de Google Sheets."
         )
+
+
+
+
+
+
+
+
+
+
+
+
+
+
