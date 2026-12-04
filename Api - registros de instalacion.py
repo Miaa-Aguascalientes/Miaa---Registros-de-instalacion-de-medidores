@@ -3108,6 +3108,7 @@ with tab_principal:
 # ------------------------------------------------------------------------------
 with tab_mapa_poligonos:
     import json as _json_pol
+    import re as _re_pol
     from streamlit.components.v1 import html as _components_html_pol
 
     st.markdown(
@@ -3128,6 +3129,20 @@ with tab_mapa_poligonos:
             if not df_pol_base.empty and "latitud" in df_pol_base.columns and "longitud" in df_pol_base.columns
             else df_pol_base.iloc[0:0].copy()
         )
+
+        def _color_semaforo_pol(pct_val: float) -> str:
+            if pct_val >= 70.0:
+                return "#22c55e" if ES_OSCURO else "#16a34a"
+            if pct_val < 40.0:
+                return "#ef4444" if ES_OSCURO else "#dc2626"
+            return "#eab308" if ES_OSCURO else "#ca8a04"
+
+        def _clave_orden_sector(sec_str: str):
+            s_clean = str(sec_str).strip()
+            nums = _re_pol.findall(r"\d+", s_clean)
+            if nums:
+                return (0, int(nums[0]), s_clean)
+            return (1, 999999, s_clean)
 
         pts_por_fid_tab = {}
         resumen_sec_tab = []
@@ -3276,15 +3291,15 @@ with tab_mapa_poligonos:
                 sector_agg_tab[sec_nom]["db"] += int(meta_por_fid_tab.get(fk_p, 0))
                 sector_agg_tab[sec_nom]["inst"] += int(inst_por_fid_tab.get(fk_p, 0))
 
+            color_por_sector_tab = {}
+            pct_por_sector_tab = {}
             for sec_k, vals_s in sector_agg_tab.items():
                 db_tot = int(vals_s["db"])
                 inst_tot = int(vals_s["inst"])
                 pct_s = round((inst_tot / db_tot) * 100.0, 1) if db_tot > 0 else 0.0
-                dot_col = (
-                    ("#22c55e" if pct_s >= 70.0 else ("#ef4444" if pct_s < 40.0 else "#eab308"))
-                    if ES_OSCURO
-                    else ("#16a34a" if pct_s >= 70.0 else ("#dc2626" if pct_s < 40.0 else "#ca8a04"))
-                )
+                dot_col = _color_semaforo_pol(pct_s)
+                color_por_sector_tab[sec_k] = dot_col
+                pct_por_sector_tab[sec_k] = pct_s
                 resumen_sec_tab.append({
                     "sector": sec_k,
                     "db": db_tot,
@@ -3292,15 +3307,24 @@ with tab_mapa_poligonos:
                     "pct": pct_s,
                     "color": dot_col,
                 })
-            resumen_sec_tab.sort(key=lambda x: (-x["pct"], x["sector"]))
+
+            resumen_sec_tab.sort(key=lambda x: _clave_orden_sector(x["sector"]))
 
             porc_lista_tab = []
+            color_pol_lista_tab = []
             for _, r_p in gdf_mr_tab.iterrows():
                 fk_p = str(r_p["_fid_key"])
+                sec_p = sector_por_fid_tab.get(fk_p, "N/D")
                 cant_p = int(len(pts_por_fid_tab.get(fk_p, [])))
                 meta_p = int(meta_por_fid_tab.get(fk_p, 0))
-                pct_p = round((cant_p / meta_p) * 100.0, 1) if meta_p > 0 else 0.0
+                pct_p = (
+                    pct_por_sector_tab.get(sec_p)
+                    if sec_p in pct_por_sector_tab
+                    else (round((cant_p / meta_p) * 100.0, 1) if meta_p > 0 else 0.0)
+                )
+                col_p = color_por_sector_tab.get(sec_p, _color_semaforo_pol(pct_p))
                 porc_lista_tab.append(pct_p)
+                color_pol_lista_tab.append(col_p)
 
                 geom_p = r_p.geometry
                 if geom_p is not None and not geom_p.is_empty:
@@ -3311,10 +3335,12 @@ with tab_mapa_poligonos:
                         "lon": float(pt_rep.x),
                         "cant": cant_p,
                         "porc": pct_p,
+                        "color": col_p,
                         "puntos": pts_por_fid_tab.get(fk_p, []),
                     })
 
             gdf_mr_tab["porc_instalacion"] = porc_lista_tab
+            gdf_mr_tab["color_avance"] = color_pol_lista_tab
             pol_geojson_str = gdf_mr_tab.drop(columns=["_fid_key", "geom"], errors="ignore").to_json()
         else:
             pol_geojson_str = "null"
@@ -3559,14 +3585,15 @@ with tab_mapa_poligonos:
                 if (polGeojsonTab) {{
                     polGeoLayerTab = L.geoJSON(polGeojsonTab, {{
                         style: function(feat) {{
-                            const idx = (feat.id !== undefined) ? Number(feat.id) : 0;
-                            const colores = ["#22c55e", "#3b82f6", "#f59e0b", "#ec4899", "#8b5cf6", "#06b6d4", "#ef4444", "#84cc16", "#f97316", "#14b8a6"];
-                            const col = colores[Math.abs(idx) % colores.length];
+                            const pr = feat.properties || {{}};
+                            const pctVal = Number(pr.porc_instalacion ?? 0);
+                            const fallbackCol = pctVal >= 70.0 ? '#16a34a' : (pctVal < 40.0 ? '#dc2626' : '#ca8a04');
+                            const col = pr.color_avance || fallbackCol;
                             return {{
                                 fillColor: col,
                                 color: '#2563eb',
                                 weight: 1.8,
-                                fillOpacity: 0.36
+                                fillOpacity: 0.45
                             }};
                         }},
                         onEachFeature: function(feat, layer) {{
@@ -3638,7 +3665,7 @@ with tab_mapa_poligonos:
                         pct_bar = min(max(pct_val, 0.0), 100.0)
                         col_b = item_s["color"]
                         filas_pol_html.append(
-                            f'<div style="display:grid; grid-template-columns: 0.9fr 1fr 1fr 1.15fr; align-items:center; gap:6px; padding:7px 4px; border-bottom:1px solid {THEME["border"]}; font-size:11px;">'
+                            f'<div style="display:grid; grid-template-columns: 0.9fr 1fr 1fr 1.15fr; align-items:center; gap:6px; padding:10px 4px; border-bottom:1px solid {THEME["border"]}; font-size:11.5px;">'
                             f'<div style="display:flex; align-items:center; gap:6px; font-weight:700; color:{THEME["text"]};">'
                             f'<span style="width:8px; height:8px; border-radius:50%; background:{col_b}; display:inline-block; flex-shrink:0;"></span>'
                             f'<span>{item_s["sector"]}</span>'
@@ -3646,21 +3673,21 @@ with tab_mapa_poligonos:
                             f'<div style="text-align:center; color:{THEME["text"]}; opacity:0.85;">{item_s["db"]:,}</div>'
                             f'<div style="text-align:center; font-weight:700; color:{THEME["text"]};">{item_s["inst"]:,}</div>'
                             f'<div style="text-align:right;">'
-                            f'<div style="font-weight:700; color:{THEME["text"]}; font-size:10.5px; margin-bottom:2px;">{pct_val:.1f}%</div>'
-                            f'<div style="width:100%; height:5px; border-radius:999px; background:rgba(148,163,184,0.25); overflow:hidden;">'
+                            f'<div style="font-weight:700; color:{THEME["text"]}; font-size:11px; margin-bottom:2px;">{pct_val:.1f}%</div>'
+                            f'<div style="width:100%; height:6px; border-radius:999px; background:rgba(148,163,184,0.25); overflow:hidden;">'
                             f'<div style="width:{pct_bar}%; height:100%; border-radius:999px; background:{col_b};"></div>'
                             f'</div>'
                             f'</div>'
                             f'</div>'
                         )
                     tabla_sec_pol_html = (
-                        f'<div style="display:grid; grid-template-columns: 0.9fr 1fr 1fr 1.15fr; gap:6px; padding:4px 4px 6px 4px; border-bottom:1px solid {THEME["border"]}; font-size:10.5px; font-weight:700; color:{THEME["text"]}; opacity:0.85;">'
+                        f'<div style="display:grid; grid-template-columns: 0.9fr 1fr 1fr 1.15fr; gap:6px; padding:6px 4px 8px 4px; border-bottom:1px solid {THEME["border"]}; font-size:11px; font-weight:700; color:{THEME["text"]}; opacity:0.85;">'
                         f'<div>Sector</div>'
                         f'<div style="text-align:center;">Medidores (BD)</div>'
                         f'<div style="text-align:center;">Instalados (API)</div>'
                         f'<div style="text-align:right;">Avance</div>'
                         f'</div>'
-                        f'<div style="max-height:360px; overflow-y:auto; padding-right:2px;">'
+                        f'<div style="max-height:610px; overflow-y:auto; padding-right:2px;">'
                         f'{"".join(filas_pol_html)}'
                         f'</div>'
                     )
@@ -3674,10 +3701,9 @@ with tab_mapa_poligonos:
                     "<p class='section-title'>Mapa de Instalaciones (Externo vs MIAA)</p>",
                     unsafe_allow_html=True,
                 )
-                _components_html_pol(mapa_pol_html, height=400, scrolling=False)
+                _components_html_pol(mapa_pol_html, height=650, scrolling=False)
     else:
         st.info("No hay polígonos disponibles para mostrar en el mapa.")
-
 # ------------------------------------------------------------------------------
 # SECCIÓN 9.2 PESTAÑA: SEGUIMIENTO DIARIO DE RUTAS E INSTALADORES
 # ------------------------------------------------------------------------------
