@@ -1739,43 +1739,76 @@ with tab_principal:
     import json as _json
     from streamlit.components.v1 import html as _components_html
 
-    def _cargar_predios_mr60zlink_pg():
-        for var_name in ("gdf_predios_mr60zlink", "gdf_predios"):
+    def _buscar_objeto_pg(nombres_vars, nombres_fns):
+        for var_name in nombres_vars:
             obj_g = globals().get(var_name)
             if obj_g is not None and not getattr(obj_g, "empty", True):
                 return obj_g
 
         if isinstance(getattr(st, "session_state", None), dict):
-            for key_s in ("gdf_predios_mr60zlink", "gdf_predios"):
+            for key_s in nombres_vars:
                 obj_s = st.session_state.get(key_s)
                 if obj_s is not None and not getattr(obj_s, "empty", True):
                     return obj_s
 
-        sql_pred = 'SELECT id, fid, "CVE_CAT_OR", "SHAPE_STAr", geom FROM "Usuarios"."Predios_MR60ZLINK"'
         for eng_name in ("engine_pg", "pg_engine", "engine", "db_engine", "conn_pg", "con_pg", "conn"):
             eng_obj = globals().get(eng_name)
             if eng_obj is not None:
-                try:
-                    gdf_tmp = gpd.read_postgis(sql_pred, eng_obj, geom_col="geom")
-                    if gdf_tmp is not None and not gdf_tmp.empty:
-                        return gdf_tmp
-                except Exception:
-                    pass
+                for sql_q in nombres_fns:
+                    try:
+                        res_q = gpd.read_postgis(sql_q, eng_obj, geom_col="geom")
+                        if res_q is not None and not res_q.empty:
+                            return res_q
+                    except Exception:
+                        pass
 
         for fn_name in ("get_pg_engine", "obtener_engine_pg", "get_engine_pg", "conectar_postgres", "get_postgres_engine"):
             fn_obj = globals().get(fn_name)
             if callable(fn_obj):
                 try:
                     eng_fn = fn_obj()
-                    gdf_tmp = gpd.read_postgis(sql_pred, eng_fn, geom_col="geom")
-                    if gdf_tmp is not None and not gdf_tmp.empty:
-                        return gdf_tmp
+                    for sql_q in nombres_fns:
+                        res_q = gpd.read_postgis(sql_q, eng_fn, geom_col="geom")
+                        if res_q is not None and not res_q.empty:
+                            return res_q
                 except Exception:
                     pass
 
         return None
 
+    def _cargar_predios_mr60zlink_pg():
+        sql_pred = 'SELECT id, fid, "CVE_CAT_OR", "SHAPE_STAr", geom FROM "Usuarios"."Predios_MR60ZLINK"'
+        return _buscar_objeto_pg(["gdf_predios_mr60zlink", "gdf_predios"], [sql_pred])
+
+    def _cargar_levantamientos_pg():
+        sql_lev = (
+            'SELECT fid, "medidorId", serie, toma, domicilio, colonia, '
+            'latitud, longitud, "precisionGps", "ajusteManual", observaciones, '
+            '"usuarioNombre", "fechaRegistro", activo, "Predio_Viv", "Latitud", "Longitud", geom '
+            'FROM "Usuarios"."levantamientos"'
+        )
+        sql_lev_fallback = 'SELECT * FROM "Usuarios"."levantamientos"'
+        return _buscar_objeto_pg(
+            ["gdf_levantamientos", "levantamientos_gdf", "df_levantamientos"],
+            [sql_lev, sql_lev_fallback],
+        )
+
     gdf_predios_src = _cargar_predios_mr60zlink_pg()
+    gdf_levantamientos_src = _cargar_levantamientos_pg()
+
+    def _normalizar_predio_viv(val):
+        if val is None or (isinstance(val, float) and pd.isna(val)):
+            return ""
+        s = str(val).strip().upper()
+        if s in ("", "NONE", "NAN", "NULL", "NAT"):
+            return ""
+        try:
+            f_val = float(s)
+            if f_val.is_integer():
+                return str(int(f_val))
+        except Exception:
+            pass
+        return s
 
     def _formato_badge_conteo(n):
         n_int = int(n)
@@ -1798,7 +1831,9 @@ with tab_principal:
             return s_id
 
     def _gdf_a_geojson_wgs84(gdf_in, geom_col_name="geom"):
-        if gdf_in is None or gdf_in.empty:
+        if gdf_in is None or getattr(gdf_in, "empty", True):
+            return "null"
+        if not isinstance(gdf_in, gpd.GeoDataFrame):
             return "null"
         g_tmp = gdf_in.copy()
         if geom_col_name in g_tmp.columns and g_tmp.geometry.name != geom_col_name:
@@ -1832,6 +1867,7 @@ with tab_principal:
         firma_mr,
         firma_col,
         firma_pred,
+        firma_lev,
         es_oscuro_flag,
         azul_texto_val,
         meta_tot_val,
@@ -1842,6 +1878,7 @@ with tab_principal:
         _gdf_mr,
         _gdf_col,
         _gdf_pred,
+        _gdf_lev,
         _theme_snap,
     ):
         colores_pol_paleta = [
@@ -1850,6 +1887,19 @@ with tab_principal:
             "#a855f7", "#eab308", "#10b981", "#6366f1", "#f43f5e",
             "#0ea5e9", "#d946ef", "#eab308", "#16a34a", "#2563eb",
         ]
+
+        predios_levantados_set = set()
+        if _gdf_lev is not None and not getattr(_gdf_lev, "empty", True):
+            col_pv_lev = next(
+                (c for c in ["Predio_Viv", "predio_viv", "PREDIO_VIV"] if c in _gdf_lev.columns),
+                None,
+            )
+            if col_pv_lev:
+                predios_levantados_set = {
+                    _normalizar_predio_viv(v)
+                    for v in _gdf_lev[col_pv_lev].tolist()
+                    if _normalizar_predio_viv(v) != ""
+                }
 
         gdf_mr_prep = None
         if _gdf_mr is not None and not _gdf_mr.empty:
@@ -1871,6 +1921,7 @@ with tab_principal:
             else "null"
         )
         predios_geojson_str = _gdf_a_geojson_wgs84(_gdf_pred, geom_col_name="geom")
+        levantamientos_geojson_str = _gdf_a_geojson_wgs84(_gdf_lev, geom_col_name="geom")
 
         if _df_metas_filt is not None and not _df_metas_filt.empty:
             df_meta_base = _df_metas_filt.groupby(
@@ -1992,9 +2043,13 @@ with tab_principal:
                             if "nombreCliente" in df_coords.columns
                             else pd.Series("", index=df_coords.index)
                         )
+                        col_pred_inst = next(
+                            (c for c in ["predio_viv", "Predio_Viv", "PREDIO_VIV"] if c in df_coords.columns),
+                            None,
+                        )
                         pred_s = (
-                            df_coords["predio_viv"].fillna("").astype(str)
-                            if "predio_viv" in df_coords.columns
+                            df_coords[col_pred_inst].fillna("").astype(str)
+                            if col_pred_inst
                             else pd.Series("", index=df_coords.index)
                         )
                         dom_s = (
@@ -2036,13 +2091,27 @@ with tab_principal:
                             for idx_pt in grp.index.unique():
                                 row_pt = df_coords.loc[idx_pt]
                                 es_ext_v = bool(ext_s.loc[idx_pt])
+                                pred_raw_v = str(pred_s.loc[idx_pt])
+                                pred_norm_v = _normalizar_predio_viv(pred_raw_v)
+                                esta_levantado_v = (
+                                    pred_norm_v != "" and pred_norm_v in predios_levantados_set
+                                )
+                                if not esta_levantado_v:
+                                    color_pt = "#ef4444"
+                                    estado_lev_txt = "NO LEVANTADO"
+                                else:
+                                    color_pt = "#f59e0b" if es_ext_v else ("#d400ff" if es_oscuro_flag else "#9333ea")
+                                    estado_lev_txt = "Levantado"
+
                                 lista_pts.append({
                                     "lat": float(row_pt["latitud"]),
                                     "lon": float(row_pt["longitud"]),
                                     "ext": es_ext_v,
-                                    "color": "#f59e0b" if es_ext_v else ("#d400ff" if es_oscuro_flag else "#9333ea"),
+                                    "levantado": esta_levantado_v,
+                                    "estado_lev": estado_lev_txt,
+                                    "color": color_pt,
                                     "nombre": str(nom_s.loc[idx_pt]),
-                                    "predio": str(pred_s.loc[idx_pt]),
+                                    "predio": pred_raw_v,
                                     "dom": str(dom_s.loc[idx_pt]),
                                     "col": str(col_s.loc[idx_pt]),
                                     "niv": str(niv_s.loc[idx_pt]),
@@ -2374,6 +2443,7 @@ with tab_principal:
                     const polGeojson = {gdf_geojson_str};
                     const colGeojson = {col_geojson_str};
                     const prediosGeojson = {predios_geojson_str};
+                    const levantamientosGeojson = {levantamientos_geojson_str};
                     const poligonosData = {_json.dumps(pol_js)};
 
                     const polLayerMap = {{}};
@@ -2387,6 +2457,7 @@ with tab_principal:
                     const fgPorcInst = L.layerGroup();
                     const fgColonias = L.layerGroup();
                     const fgPrediosMr60 = L.layerGroup().addTo(map);
+                    const fgLevantamientos = L.layerGroup();
                     const fgBadges = L.layerGroup().addTo(map);
                     const fgExtActivo = L.layerGroup().addTo(map);
                     const fgMiaaActivo = L.layerGroup().addTo(map);
@@ -2445,6 +2516,46 @@ with tab_principal:
                                 }}
                             }}
                         }}).addTo(fgPrediosMr60);
+                    }}
+
+                    if (levantamientosGeojson && levantamientosGeojson.features && levantamientosGeojson.features.length > 0) {{
+                        L.geoJSON(levantamientosGeojson, {{
+                            pointToLayer: function(feat, latlng) {{
+                                return L.circleMarker(latlng, {{
+                                    radius: 4,
+                                    color: '#059669',
+                                    fillColor: '#10b981',
+                                    fillOpacity: 0.9,
+                                    weight: 1.2
+                                }});
+                            }},
+                            style: function() {{
+                                return {{
+                                    color: '#059669',
+                                    weight: 1.5,
+                                    fillColor: '#10b981',
+                                    fillOpacity: 0.25
+                                }};
+                            }},
+                            onEachFeature: function(feat, layer) {{
+                                const p = feat.properties || {{}};
+                                const predV = pickCampo(p, ['Predio_Viv', 'predio_viv']);
+                                const serV = pickCampo(p, ['serie', 'serieMedidor']);
+                                const medIdV = pickCampo(p, ['medidorId']);
+                                const nomV = pickCampo(p, ['usuarioNombre']);
+                                const fecV = pickCampo(p, ['fechaRegistro']);
+                                const popLev =
+                                    `<div class="pol-popup-grid">` +
+                                    `<div class="pol-popup-title">Levantamiento (Predio_Viv: ${{predV}})</div>` +
+                                    filaPopup('Predio_Viv', predV) +
+                                    filaPopup('Serie', serV) +
+                                    filaPopup('medidorId', medIdV) +
+                                    filaPopup('Usuario', nomV) +
+                                    filaPopup('Fecha', fecV) +
+                                    `</div>`;
+                                layer.bindPopup(popLev, {{ maxWidth: 290 }});
+                            }}
+                        }}).addTo(fgLevantamientos);
                     }}
 
                     function buildPoligonoPopupHtml(props, fk, tituloCabecera) {{
@@ -2557,9 +2668,11 @@ with tab_principal:
                         const grpExt = L.layerGroup();
                         const grpMiaa = L.layerGroup();
                         (p.puntos || []).forEach(function(pt) {{
+                            const colorEstado = pt.levantado ? '#16a34a' : '#ef4444';
                             const popupHtml =
                                 `<div style="font-size:11px;line-height:1.4;color:{_theme_snap["popup_text"]};">` +
                                 `<b>Información del Servicio</b><br>` +
+                                `<b>Levantamiento:</b> <span style="color:${{colorEstado}};font-weight:700;">${{pt.estado_lev}}</span><br>` +
                                 `<b>Nombre:</b> ${{pt.nombre}}<br>` +
                                 `<b>Número de Predio:</b> ${{pt.predio}}<br>` +
                                 `<b>Domicilio:</b> ${{pt.dom}}<br>` +
@@ -2570,11 +2683,11 @@ with tab_principal:
                                 `<b>Lugar de Instalación:</b> ${{pt.lug}}` +
                                 `</div>`;
                             const cm = L.circleMarker([pt.lat, pt.lon], {{
-                                radius: 3.5,
+                                radius: pt.levantado ? 3.5 : 4.5,
                                 color: pt.color,
                                 fillColor: pt.color,
-                                fillOpacity: 0.9,
-                                weight: 1
+                                fillOpacity: 0.92,
+                                weight: pt.levantado ? 1 : 1.5
                             }}).bindPopup(popupHtml, {{ maxWidth: 280 }});
                             if (pt.ext) cm.addTo(grpExt);
                             else cm.addTo(grpMiaa);
@@ -2682,6 +2795,7 @@ with tab_principal:
                             "Porcentaje de Instalación": fgPorcInst,
                             "Polígonos de Colonias": fgColonias,
                             "Predios MR60ZLINK": fgPrediosMr60,
+                            "Levantamientos": fgLevantamientos,
                             "Conteo por Polígono": fgBadges,
                             "Instalaciones Externo": fgExtActivo,
                             "Instalaciones MIAA": fgMiaaActivo
@@ -2737,7 +2851,7 @@ with tab_principal:
         return out
 
     def _hash_df_ligero(df_obj):
-        if df_obj is None or df_obj.empty:
+        if df_obj is None or getattr(df_obj, "empty", True):
             return "empty"
         idx_part = str(len(df_obj))
         try:
@@ -2751,6 +2865,7 @@ with tab_principal:
     firma_mr_str = _hash_df_ligero(gdf_poligonos_mr)
     firma_col_str = _hash_df_ligero(gdf_colonias)
     firma_pred_str = _hash_df_ligero(gdf_predios_src)
+    firma_lev_str = _hash_df_ligero(gdf_levantamientos_src)
 
     theme_snapshot = {
         "card_bg": THEME["card_bg"],
@@ -2768,6 +2883,7 @@ with tab_principal:
         firma_mr_str,
         firma_col_str,
         firma_pred_str,
+        firma_lev_str,
         ES_OSCURO,
         AZUL_TEXTO,
         meta_total,
@@ -2778,6 +2894,7 @@ with tab_principal:
         gdf_poligonos_mr,
         gdf_colonias,
         gdf_predios_src,
+        gdf_levantamientos_src,
         theme_snapshot,
     )
 
