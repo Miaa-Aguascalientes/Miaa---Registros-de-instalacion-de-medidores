@@ -1718,15 +1718,15 @@ else:
 
 (
     tab_principal,
-    tab_mapa_poligonos,
     tab_rutas_diarias,
+    tab_mapa_poligonos,
     tab_anomalias,
     tab_tabla,
     tab_sheets_interno,
 ) = st.tabs([
     "📊 Dashboard Principal",
-    "🗺️ Mapa Polígonos",
     "🛣️ Seguimiento Diario por Usuario / Ruta",
+    "🗺️ Mapa Polígonos",
     "⚠️ Análisis de Anomalías",
     "📋 Tabla Base de Datos Completa",
     "📑 Registro de instalaciones interno",
