@@ -148,6 +148,11 @@ dataframe_dark_filter_css = (
     else ""
 )
 
+pill_bg_wrap = "#050a10" if ES_OSCURO else "#e2e8f0"
+pill_border_wrap = "#1e3a5f" if ES_OSCURO else "#cbd5e1"
+pill_active_bg = "#0284c7" if ES_OSCURO else "#3b6e9c"
+pill_inactive_txt = "#cbd5e1" if ES_OSCURO else "#475569"
+
 custom_style = f"""
     <style>
     @import url('https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css');
@@ -189,6 +194,54 @@ custom_style = f"""
     [data-testid="stSidebar"] h2,
     [data-testid="stSidebar"] h3 {{
         color: {THEME["text"]} !important;
+    }}
+
+    /* Selector segmentado (Todos / Miaa / Externo) en barra lateral */
+    [data-testid="stSidebar"] div[role="radiogroup"] {{
+        display: flex !important;
+        flex-direction: row !important;
+        align-items: center !important;
+        justify-content: space-between !important;
+        width: 100% !important;
+        background-color: {pill_bg_wrap} !important;
+        border: 1px solid {pill_border_wrap} !important;
+        border-radius: 999px !important;
+        padding: 3px !important;
+        gap: 2px !important;
+    }}
+    [data-testid="stSidebar"] div[role="radiogroup"] > label {{
+        flex: 1 1 0% !important;
+        background-color: transparent !important;
+        border: none !important;
+        border-radius: 999px !important;
+        padding: 5px 8px !important;
+        margin: 0 !important;
+        cursor: pointer !important;
+        transition: all 0.18s ease !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        text-align: center !important;
+    }}
+    [data-testid="stSidebar"] div[role="radiogroup"] > label > div:first-child {{
+        display: none !important;
+    }}
+    [data-testid="stSidebar"] div[role="radiogroup"] > label p {{
+        color: {pill_inactive_txt} !important;
+        -webkit-text-fill-color: {pill_inactive_txt} !important;
+        font-size: 12.5px !important;
+        font-weight: 600 !important;
+        margin: 0 !important;
+        line-height: 1.2 !important;
+    }}
+    [data-testid="stSidebar"] div[role="radiogroup"] > label:has(input:checked) {{
+        background-color: {pill_active_bg} !important;
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22) !important;
+    }}
+    [data-testid="stSidebar"] div[role="radiogroup"] > label:has(input:checked) p {{
+        color: #ffffff !important;
+        -webkit-text-fill-color: #ffffff !important;
+        font-weight: 700 !important;
     }}
 
     .stButton > button {{
@@ -1469,6 +1522,16 @@ elif opcion_periodo == "Este año":
 elif opcion_periodo == "El año pasado":
     fecha_inicio = hoy.replace(year=hoy.year - 1, month=1, day=1)
     fecha_fin = hoy.replace(year=hoy.year - 1, month=12, day=31)
+
+st.sidebar.subheader("Tipo de Instalador")
+filtro_personal_prin = st.sidebar.radio(
+    "Tipo de Instalador",
+    options=["Todos", "Miaa", "Externo"],
+    index=0,
+    horizontal=True,
+    label_visibility="collapsed",
+    key="seg_filtro_personal_principal",
+)
 
 st.sidebar.subheader("Polígonos")
 
@@ -2780,74 +2843,6 @@ with tab_principal:
         gdf_colonias,
         theme_snapshot,
     )
-
-    pill_bg_wrap = "#081421" if ES_OSCURO else "#f1f5f9"
-    pill_border_wrap = "#1e3a5f" if ES_OSCURO else "#e2e8f0"
-    pill_active_bg = "#0284c7" if ES_OSCURO else "#3b6e9c"
-    pill_inactive_txt = "#cbd5e1" if ES_OSCURO else "#475569"
-
-    st.markdown(
-        f"""
-        <style>
-        .seg-filtro-personal div[role="radiogroup"] {{
-            display: inline-flex !important;
-            flex-direction: row !important;
-            align-items: center !important;
-            background-color: {pill_bg_wrap} !important;
-            border: 1px solid {pill_border_wrap} !important;
-            border-radius: 999px !important;
-            padding: 3px !important;
-            gap: 2px !important;
-        }}
-        .seg-filtro-personal div[role="radiogroup"] > label {{
-            background-color: transparent !important;
-            border: none !important;
-            border-radius: 999px !important;
-            padding: 5px 16px !important;
-            margin: 0 !important;
-            cursor: pointer !important;
-            transition: all 0.18s ease !important;
-            display: inline-flex !important;
-            align-items: center !important;
-            justify-content: center !important;
-        }}
-        .seg-filtro-personal div[role="radiogroup"] > label > div:first-child {{
-            display: none !important;
-        }}
-        .seg-filtro-personal div[role="radiogroup"] > label p {{
-            color: {pill_inactive_txt} !important;
-            -webkit-text-fill-color: {pill_inactive_txt} !important;
-            font-size: 13px !important;
-            font-weight: 600 !important;
-            margin: 0 !important;
-            line-height: 1.2 !important;
-        }}
-        .seg-filtro-personal div[role="radiogroup"] > label:has(input:checked) {{
-            background-color: {pill_active_bg} !important;
-            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22) !important;
-        }}
-        .seg-filtro-personal div[role="radiogroup"] > label:has(input:checked) p {{
-            color: #ffffff !important;
-            -webkit-text-fill-color: #ffffff !important;
-            font-weight: 700 !important;
-        }}
-        </style>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    col_seg_left, col_seg_right = st.columns([1.4, 3.6])
-    with col_seg_left:
-        st.markdown('<div class="seg-filtro-personal">', unsafe_allow_html=True)
-        filtro_personal_prin = st.radio(
-            "Tipo de Instalador",
-            options=["Todos", "Miaa", "Externo"],
-            index=0,
-            horizontal=True,
-            label_visibility="collapsed",
-            key="seg_filtro_personal_principal",
-        )
-        st.markdown("</div>", unsafe_allow_html=True)
 
     def _pintar_dashboard_unico(modo_sel):
         est = paquete_modos[modo_sel]
