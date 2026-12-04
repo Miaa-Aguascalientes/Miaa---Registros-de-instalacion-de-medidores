@@ -1739,11 +1739,43 @@ with tab_principal:
     import json as _json
     from streamlit.components.v1 import html as _components_html
 
-    gdf_predios_src = (
-        globals().get("gdf_predios_mr60zlink")
-        if "gdf_predios_mr60zlink" in globals()
-        else None
-    )
+    def _cargar_predios_mr60zlink_pg():
+        for var_name in ("gdf_predios_mr60zlink", "gdf_predios"):
+            obj_g = globals().get(var_name)
+            if obj_g is not None and not getattr(obj_g, "empty", True):
+                return obj_g
+
+        if isinstance(getattr(st, "session_state", None), dict):
+            for key_s in ("gdf_predios_mr60zlink", "gdf_predios"):
+                obj_s = st.session_state.get(key_s)
+                if obj_s is not None and not getattr(obj_s, "empty", True):
+                    return obj_s
+
+        sql_pred = 'SELECT id, fid, "CVE_CAT_OR", "SHAPE_STAr", geom FROM "Usuarios"."Predios_MR60ZLINK"'
+        for eng_name in ("engine_pg", "pg_engine", "engine", "db_engine", "conn_pg", "con_pg", "conn"):
+            eng_obj = globals().get(eng_name)
+            if eng_obj is not None:
+                try:
+                    gdf_tmp = gpd.read_postgis(sql_pred, eng_obj, geom_col="geom")
+                    if gdf_tmp is not None and not gdf_tmp.empty:
+                        return gdf_tmp
+                except Exception:
+                    pass
+
+        for fn_name in ("get_pg_engine", "obtener_engine_pg", "get_engine_pg", "conectar_postgres", "get_postgres_engine"):
+            fn_obj = globals().get(fn_name)
+            if callable(fn_obj):
+                try:
+                    eng_fn = fn_obj()
+                    gdf_tmp = gpd.read_postgis(sql_pred, eng_fn, geom_col="geom")
+                    if gdf_tmp is not None and not gdf_tmp.empty:
+                        return gdf_tmp
+                except Exception:
+                    pass
+
+        return None
+
+    gdf_predios_src = _cargar_predios_mr60zlink_pg()
 
     def _formato_badge_conteo(n):
         n_int = int(n)
@@ -1771,11 +1803,24 @@ with tab_principal:
         g_tmp = gdf_in.copy()
         if geom_col_name in g_tmp.columns and g_tmp.geometry.name != geom_col_name:
             g_tmp = g_tmp.set_geometry(geom_col_name)
+        g_tmp = g_tmp[g_tmp.geometry.notna() & (~g_tmp.geometry.is_empty)].copy()
+        if g_tmp.empty:
+            return "null"
         if g_tmp.crs is None:
-            g_tmp = g_tmp.set_crs("EPSG:4326", allow_override=True)
+            try:
+                b0 = g_tmp.total_bounds
+                if abs(float(b0[0])) > 180 or abs(float(b0[1])) > 90:
+                    g_tmp = g_tmp.set_crs("EPSG:32613", allow_override=True).to_crs("EPSG:4326")
+                else:
+                    g_tmp = g_tmp.set_crs("EPSG:4326", allow_override=True)
+            except Exception:
+                g_tmp = g_tmp.set_crs("EPSG:4326", allow_override=True)
         elif str(g_tmp.crs) != "EPSG:4326":
             g_tmp = g_tmp.to_crs("EPSG:4326")
-        cols_drop = [c for c in g_tmp.columns if c != g_tmp.geometry.name and pd.api.types.is_datetime64_any_dtype(g_tmp[c])]
+        cols_drop = [
+            c for c in g_tmp.columns
+            if c != g_tmp.geometry.name and pd.api.types.is_datetime64_any_dtype(g_tmp[c])
+        ]
         if cols_drop:
             g_tmp = g_tmp.drop(columns=cols_drop)
         return g_tmp.to_json()
@@ -2341,7 +2386,7 @@ with tab_principal:
                     const fgPolMr = L.layerGroup().addTo(map);
                     const fgPorcInst = L.layerGroup();
                     const fgColonias = L.layerGroup();
-                    const fgPrediosMr60 = L.layerGroup();
+                    const fgPrediosMr60 = L.layerGroup().addTo(map);
                     const fgBadges = L.layerGroup().addTo(map);
                     const fgExtActivo = L.layerGroup().addTo(map);
                     const fgMiaaActivo = L.layerGroup().addTo(map);
@@ -2350,32 +2395,6 @@ with tab_principal:
                         L.geoJSON(colGeojson, {{
                             style: {{ color: '{azul_texto_val}', weight: 1.1, fillOpacity: 0.05 }}
                         }}).addTo(fgColonias);
-                    }}
-
-                    if (prediosGeojson) {{
-                        L.geoJSON(prediosGeojson, {{
-                            style: {{
-                                color: '#000000',
-                                weight: 1.2,
-                                opacity: 0.9,
-                                fill: false,
-                                fillOpacity: 0
-                            }},
-                            onEachFeature: function(feat, layer) {{
-                                const p = feat.properties || {{}};
-                                const keys = Object.keys(p);
-                                if (keys.length > 0) {{
-                                    let rowsHtml = `<div class="pol-popup-grid"><div class="pol-popup-title">Predios_MR60ZLINK</div>`;
-                                    for (const k of keys) {{
-                                        if (k === 'geom' || k === 'geometry') continue;
-                                        const val = (p[k] !== undefined && p[k] !== null && String(p[k]).trim() !== '') ? String(p[k]) : 'N/D';
-                                        rowsHtml += filaPopup(k, val);
-                                    }}
-                                    rowsHtml += `</div>`;
-                                    layer.bindPopup(rowsHtml, {{ maxWidth: 300 }});
-                                }}
-                            }}
-                        }}).addTo(fgPrediosMr60);
                     }}
 
                     function extraerFid(props) {{
@@ -2398,6 +2417,34 @@ with tab_principal:
 
                     function filaPopup(etiqueta, valor) {{
                         return `<div class="pol-popup-row"><span class="pol-popup-k">${{etiqueta}}:</span><span class="pol-popup-v">${{valor}}</span></div>`;
+                    }}
+
+                    if (prediosGeojson && prediosGeojson.features && prediosGeojson.features.length > 0) {{
+                        L.geoJSON(prediosGeojson, {{
+                            style: function() {{
+                                return {{
+                                    color: '#000000',
+                                    weight: 1.3,
+                                    opacity: 0.95,
+                                    fill: false,
+                                    fillColor: 'transparent',
+                                    fillOpacity: 0
+                                }};
+                            }},
+                            onEachFeature: function(feat, layer) {{
+                                const p = feat.properties || {{}};
+                                const keys = Object.keys(p).filter(function(k) {{ return k !== 'geom' && k !== 'geometry'; }});
+                                if (keys.length > 0) {{
+                                    let rowsHtml = `<div class="pol-popup-grid"><div class="pol-popup-title">Predios_MR60ZLINK</div>`;
+                                    for (const k of keys) {{
+                                        const val = (p[k] !== undefined && p[k] !== null && String(p[k]).trim() !== '') ? String(p[k]) : 'N/D';
+                                        rowsHtml += filaPopup(k, val);
+                                    }}
+                                    rowsHtml += `</div>`;
+                                    layer.bindPopup(rowsHtml, {{ maxWidth: 300 }});
+                                }}
+                            }}
+                        }}).addTo(fgPrediosMr60);
                     }}
 
                     function buildPoligonoPopupHtml(props, fk, tituloCabecera) {{
@@ -3009,7 +3056,6 @@ with tab_principal:
         _fragmento_principal(filtro_personal_prin)
     else:
         _pintar_dashboard_unico(filtro_personal_prin)
-
 # ------------------------------------------------------------------------------
 # SECCIÓN 8.5 PESTAÑA: MAPA POLÍGONOS
 # ------------------------------------------------------------------------------
