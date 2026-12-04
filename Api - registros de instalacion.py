@@ -1776,11 +1776,6 @@ with tab_principal:
 
         return None
 
-    def _cargar_predios_mr60zlink_pg():
-        sql_pred = 'SELECT id, fid, "CVE_CAT_OR", "SHAPE_STAr", "Sector_comercial", geom FROM "Usuarios"."Predios_MR60ZLINK"'
-        sql_pred_fb = 'SELECT * FROM "Usuarios"."Predios_MR60ZLINK"'
-        return _buscar_objeto_pg(["gdf_predios_mr60zlink", "gdf_predios"], [sql_pred, sql_pred_fb])
-
     def _cargar_levantamientos_pg():
         sql_lev = (
             'SELECT fid, "medidorId", serie, toma, domicilio, colonia, '
@@ -1794,7 +1789,6 @@ with tab_principal:
             [sql_lev, sql_lev_fallback],
         )
 
-    gdf_predios_src = _cargar_predios_mr60zlink_pg()
     gdf_levantamientos_src = _cargar_levantamientos_pg()
 
     def _normalizar_predio_viv(val):
@@ -1809,14 +1803,6 @@ with tab_principal:
                 return str(int(f_val))
         except Exception:
             pass
-        return s
-
-    def _normalizar_sector_com(val):
-        if val is None or (isinstance(val, float) and pd.isna(val)):
-            return ""
-        s = str(val).strip().upper()
-        if s in ("", "NONE", "NAN", "NULL", "NAT", "N/D"):
-            return ""
         return s
 
     def _coord_valida(lat_v, lon_v):
@@ -1908,17 +1894,17 @@ with tab_principal:
         except Exception:
             return s_id
 
-    def _preparar_gdf_wgs84(gdf_in, geom_col_name="geom", filtrar_coord_validas=False):
+    def _gdf_a_geojson_wgs84(gdf_in, geom_col_name="geom", filtrar_coord_validas=False):
         if gdf_in is None or getattr(gdf_in, "empty", True):
-            return None
+            return "null"
         if not isinstance(gdf_in, gpd.GeoDataFrame):
-            return None
+            return "null"
         g_tmp = gdf_in.copy()
         if geom_col_name in g_tmp.columns and g_tmp.geometry.name != geom_col_name:
             g_tmp = g_tmp.set_geometry(geom_col_name)
         g_tmp = g_tmp[g_tmp.geometry.notna() & (~g_tmp.geometry.is_empty)].copy()
         if g_tmp.empty:
-            return None
+            return "null"
         if g_tmp.crs is None:
             try:
                 b0 = g_tmp.total_bounds
@@ -1949,7 +1935,7 @@ with tab_principal:
             g_tmp = g_tmp.iloc[np.asarray(mask_valid, dtype=bool)].copy()
 
         if g_tmp.empty:
-            return None
+            return "null"
 
         cols_drop = [
             c for c in g_tmp.columns
@@ -1957,37 +1943,7 @@ with tab_principal:
         ]
         if cols_drop:
             g_tmp = g_tmp.drop(columns=cols_drop)
-        return g_tmp
-
-    def _gdf_a_geojson_wgs84(gdf_in, geom_col_name="geom", filtrar_coord_validas=False):
-        g_tmp = _preparar_gdf_wgs84(
-            gdf_in,
-            geom_col_name=geom_col_name,
-            filtrar_coord_validas=filtrar_coord_validas,
-        )
-        if g_tmp is None or g_tmp.empty:
-            return "null"
         return g_tmp.to_json()
-
-    def _predios_por_sector_json(gdf_pred_in, geom_col_name="geom"):
-        g_tmp = _preparar_gdf_wgs84(gdf_pred_in, geom_col_name=geom_col_name, filtrar_coord_validas=False)
-        if g_tmp is None or g_tmp.empty:
-            return "{}"
-        col_sec = next(
-            (c for c in ["Sector_comercial", "sector_comercial", "SECTOR_COMERCIAL"] if c in g_tmp.columns),
-            None,
-        )
-        if not col_sec:
-            return "{}"
-        sec_keys = g_tmp[col_sec].apply(_normalizar_sector_com)
-        g_valid = g_tmp[sec_keys != ""].copy()
-        if g_valid.empty:
-            return "{}"
-        sec_keys_valid = sec_keys[sec_keys != ""]
-        por_sector = {}
-        for sk, grp_s in g_valid.groupby(sec_keys_valid):
-            por_sector[str(sk)] = grp_s.to_json()
-        return _json.dumps(por_sector)
 
     @st.cache_data(show_spinner=False)
     def _precalcular_tres_modos(
@@ -1995,7 +1951,6 @@ with tab_principal:
         firma_metas,
         firma_mr,
         firma_col,
-        firma_pred,
         firma_lev,
         es_oscuro_flag,
         azul_texto_val,
@@ -2006,7 +1961,6 @@ with tab_principal:
         _df_metas_filt,
         _gdf_mr,
         _gdf_col,
-        _gdf_pred,
         _gdf_lev,
         _theme_snap,
     ):
@@ -2038,8 +1992,9 @@ with tab_principal:
             if _gdf_col is not None and not _gdf_col.empty
             else "null"
         )
-        predios_por_sector_json_str = _predios_por_sector_json(_gdf_pred, geom_col_name="geom")
-        levantamientos_geojson_str = _gdf_a_geojson_wgs84(_gdf_lev, geom_col_name="geom", filtrar_coord_validas=True)
+        levantamientos_geojson_str = _gdf_a_geojson_wgs84(
+            _gdf_lev, geom_col_name="geom", filtrar_coord_validas=True
+        )
 
         if _df_metas_filt is not None and not _df_metas_filt.empty:
             df_meta_base = _df_metas_filt.groupby(
@@ -2303,11 +2258,8 @@ with tab_principal:
                     if cant_p <= 0:
                         continue
                     pt_rep = geom_p.representative_point()
-                    sec_raw_p = r_p["Sector_comercial"] if "Sector_comercial" in r_p.index else ""
-                    sec_norm_p = _normalizar_sector_com(sec_raw_p)
                     pol_js.append({
                         "fid": fk_p,
-                        "sector_com": sec_norm_p,
                         "lat": float(pt_rep.y),
                         "lon": float(pt_rep.x),
                         "cant": cant_p,
@@ -2566,14 +2518,8 @@ with tab_principal:
 
                     const polGeojson = {gdf_geojson_str};
                     const colGeojson = {col_geojson_str};
-                    const prediosPorSector = {predios_por_sector_json_str};
                     const levantamientosGeojson = {levantamientos_geojson_str};
                     const poligonosData = {_json.dumps(pol_js)};
-
-                    const sectorPorFidMap = {{}};
-                    poligonosData.forEach(function(p) {{
-                        if (p.fid) sectorPorFidMap[p.fid] = (p.sector_com || '').trim().toUpperCase();
-                    }});
 
                     const polLayerMap = {{}};
                     const polPopupMap = {{}};
@@ -2585,7 +2531,6 @@ with tab_principal:
                     const fgPolMr = L.layerGroup().addTo(map);
                     const fgPorcInst = L.layerGroup();
                     const fgColonias = L.layerGroup();
-                    const fgPrediosMr60 = L.layerGroup().addTo(map);
                     const fgLevantamientos = L.layerGroup();
                     const fgBadges = L.layerGroup().addTo(map);
                     const fgExtActivo = L.layerGroup().addTo(map);
@@ -2617,49 +2562,6 @@ with tab_principal:
 
                     function filaPopup(etiqueta, valor) {{
                         return `<div class="pol-popup-row"><span class="pol-popup-k">${{etiqueta}}:</span><span class="pol-popup-v">${{valor}}</span></div>`;
-                    }}
-
-                    function crearCapaPrediosSector(secKey) {{
-                        if (!secKey || !prediosPorSector[secKey]) return null;
-                        let gj = prediosPorSector[secKey];
-                        if (typeof gj === 'string') {{
-                            try {{ gj = JSON.parse(gj); }} catch (e) {{ return null; }}
-                        }}
-                        if (!gj || !gj.features || gj.features.length === 0) return null;
-                        return L.geoJSON(gj, {{
-                            style: function() {{
-                                return {{
-                                    color: '#000000',
-                                    weight: 1.3,
-                                    opacity: 0.95,
-                                    fill: false,
-                                    fillColor: 'transparent',
-                                    fillOpacity: 0
-                                }};
-                            }},
-                            onEachFeature: function(feat, layer) {{
-                                const p = feat.properties || {{}};
-                                const keys = Object.keys(p).filter(function(k) {{ return k !== 'geom' && k !== 'geometry'; }});
-                                if (keys.length > 0) {{
-                                    let rowsHtml = `<div class="pol-popup-grid"><div class="pol-popup-title">Predios_MR60ZLINK (${{secKey}})</div>`;
-                                    for (const k of keys) {{
-                                        const val = (p[k] !== undefined && p[k] !== null && String(p[k]).trim() !== '') ? String(p[k]) : 'N/D';
-                                        rowsHtml += filaPopup(k, val);
-                                    }}
-                                    rowsHtml += `</div>`;
-                                    layer.bindPopup(rowsHtml, {{ maxWidth: 300 }});
-                                }}
-                            }}
-                        }});
-                    }}
-
-                    function renderPrediosPorSectores(sectoresSet) {{
-                        fgPrediosMr60.clearLayers();
-                        if (!sectoresSet || sectoresSet.size === 0) return;
-                        sectoresSet.forEach(function(secKey) {{
-                            const lyr = crearCapaPrediosSector(secKey);
-                            if (lyr) fgPrediosMr60.addLayer(lyr);
-                        }});
                     }}
 
                     if (levantamientosGeojson && levantamientosGeojson.features && levantamientosGeojson.features.length > 0) {{
@@ -2727,10 +2629,6 @@ with tab_principal:
                         const verticeVal = pickCampo(p, ['vertice', 'VERTEX']);
                         const instApiVal = p._med_instalados !== undefined ? p._med_instalados : 0;
                         const pctVal = p.porc_instalacion !== undefined ? p.porc_instalacion : 0;
-
-                        if (fk && secComVal && secComVal !== 'N/D' && !sectorPorFidMap[fk]) {{
-                            sectorPorFidMap[fk] = String(secComVal).trim().toUpperCase();
-                        }}
 
                         return (
                             `<div class="pol-popup-grid">` +
@@ -2884,9 +2782,7 @@ with tab_principal:
                         }}
                         fgExtActivo.clearLayers();
                         fgMiaaActivo.clearLayers();
-                        const sectoresVisibles = new Set();
                         poligonosData.forEach(function(p) {{
-                            if (p.sector_com) sectoresVisibles.add(p.sector_com);
                             if (ptsExtLayerMap[p.fid]) {{
                                 ptsExtLayerMap[p.fid].eachLayer(function(l) {{ fgExtActivo.addLayer(l); }});
                             }}
@@ -2894,7 +2790,6 @@ with tab_principal:
                                 ptsMiaaLayerMap[p.fid].eachLayer(function(l) {{ fgMiaaActivo.addLayer(l); }});
                             }}
                         }});
-                        renderPrediosPorSectores(sectoresVisibles);
                         document.getElementById('btnResetPts').style.display = 'block';
                     }}
 
@@ -2910,7 +2805,6 @@ with tab_principal:
                         if (!fid || activoFid === fid) {{
                             activoFid = null;
                             renderPuntosActivos(null);
-                            renderPrediosPorSectores(null);
                             map.closePopup();
                             document.getElementById('btnResetPts').style.display = 'none';
                             return;
@@ -2918,9 +2812,6 @@ with tab_principal:
 
                         activoFid = fid;
                         renderPuntosActivos(fid);
-                        const secActivo = sectorPorFidMap[fid] || '';
-                        renderPrediosPorSectores(secActivo ? new Set([secActivo]) : null);
-
                         if (badgeElMap[fid]) badgeElMap[fid].classList.add('pol-badge-active');
                         if (polLayerMap[fid]) {{
                             polLayerMap[fid].setStyle({{ weight: 3, fillOpacity: 0.42 }});
@@ -2949,7 +2840,6 @@ with tab_principal:
                             "Polígonos Instalación MR": fgPolMr,
                             "Porcentaje de Instalación": fgPorcInst,
                             "Polígonos de Colonias": fgColonias,
-                            "Predios MR60ZLINK": fgPrediosMr60,
                             "Levantamientos": fgLevantamientos,
                             "Conteo por Polígono": fgBadges,
                             "Instalaciones Externo": fgExtActivo,
@@ -3019,7 +2909,6 @@ with tab_principal:
     firma_metas_str = _hash_df_ligero(df_metas_filtrado)
     firma_mr_str = _hash_df_ligero(gdf_poligonos_mr)
     firma_col_str = _hash_df_ligero(gdf_colonias)
-    firma_pred_str = _hash_df_ligero(gdf_predios_src)
     firma_lev_str = _hash_df_ligero(gdf_levantamientos_src)
 
     theme_snapshot = {
@@ -3037,7 +2926,6 @@ with tab_principal:
         firma_metas_str,
         firma_mr_str,
         firma_col_str,
-        firma_pred_str,
         firma_lev_str,
         ES_OSCURO,
         AZUL_TEXTO,
@@ -3048,7 +2936,6 @@ with tab_principal:
         df_metas_filtrado,
         gdf_poligonos_mr,
         gdf_colonias,
-        gdf_predios_src,
         gdf_levantamientos_src,
         theme_snapshot,
     )
