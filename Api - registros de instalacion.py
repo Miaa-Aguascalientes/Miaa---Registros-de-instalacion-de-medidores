@@ -1810,6 +1810,75 @@ with tab_principal:
             pass
         return s
 
+    def _coord_valida(lat_v, lon_v):
+        try:
+            if lat_v is None or lon_v is None:
+                return False
+            la = float(lat_v)
+            lo = float(lon_v)
+            if not (np.isfinite(la) and np.isfinite(lo)):
+                return False
+            if la == 0.0 and lo == 0.0:
+                return False
+            if abs(la) <= 90.0 and abs(lo) <= 180.0:
+                return True
+            if abs(lo) <= 90.0 and abs(la) <= 180.0:
+                return True
+            if abs(la) > 180.0 or abs(lo) > 180.0:
+                return True
+            return False
+        except Exception:
+            return False
+
+    def _obtener_predios_levantados_con_coord(gdf_lev_in):
+        validos = set()
+        if gdf_lev_in is None or getattr(gdf_lev_in, "empty", True):
+            return validos
+
+        col_pv = next(
+            (c for c in ["Predio_Viv", "predio_viv", "PREDIO_VIV"] if c in gdf_lev_in.columns),
+            None,
+        )
+        if not col_pv:
+            return validos
+
+        col_lat_min = "latitud" if "latitud" in gdf_lev_in.columns else None
+        col_lon_min = "longitud" if "longitud" in gdf_lev_in.columns else None
+        col_lat_may = "Latitud" if "Latitud" in gdf_lev_in.columns else None
+        col_lon_may = "Longitud" if "Longitud" in gdf_lev_in.columns else None
+
+        geom_col = None
+        if isinstance(gdf_lev_in, gpd.GeoDataFrame):
+            if "geom" in gdf_lev_in.columns:
+                geom_col = "geom"
+            elif gdf_lev_in.geometry.name in gdf_lev_in.columns:
+                geom_col = gdf_lev_in.geometry.name
+
+        for _, row_l in gdf_lev_in.iterrows():
+            pv_norm = _normalizar_predio_viv(row_l[col_pv])
+            if not pv_norm:
+                continue
+
+            tiene_coord = False
+            if col_lat_min and col_lon_min and _coord_valida(row_l[col_lat_min], row_l[col_lon_min]):
+                tiene_coord = True
+            elif col_lat_may and col_lon_may and _coord_valida(row_l[col_lat_may], row_l[col_lon_may]):
+                tiene_coord = True
+            elif geom_col is not None:
+                g_val = row_l[geom_col]
+                if g_val is not None and not getattr(g_val, "is_empty", True):
+                    try:
+                        pt_g = g_val.representative_point()
+                        if _coord_valida(pt_g.y, pt_g.x):
+                            tiene_coord = True
+                    except Exception:
+                        tiene_coord = False
+
+            if tiene_coord:
+                validos.add(pv_norm)
+
+        return validos
+
     def _formato_badge_conteo(n):
         n_int = int(n)
         if n_int >= 1000:
@@ -1830,7 +1899,7 @@ with tab_principal:
         except Exception:
             return s_id
 
-    def _gdf_a_geojson_wgs84(gdf_in, geom_col_name="geom"):
+    def _gdf_a_geojson_wgs84(gdf_in, geom_col_name="geom", filtrar_coord_validas=False):
         if gdf_in is None or getattr(gdf_in, "empty", True):
             return "null"
         if not isinstance(gdf_in, gpd.GeoDataFrame):
@@ -1852,6 +1921,27 @@ with tab_principal:
                 g_tmp = g_tmp.set_crs("EPSG:4326", allow_override=True)
         elif str(g_tmp.crs) != "EPSG:4326":
             g_tmp = g_tmp.to_crs("EPSG:4326")
+
+        if filtrar_coord_validas and not g_tmp.empty:
+            mask_valid = []
+            for geom_item in g_tmp.geometry:
+                try:
+                    pt_c = geom_item.representative_point()
+                    ok_c = (
+                        np.isfinite(pt_c.x)
+                        and np.isfinite(pt_c.y)
+                        and not (float(pt_c.x) == 0.0 and float(pt_c.y) == 0.0)
+                        and -90.0 <= float(pt_c.y) <= 90.0
+                        and -180.0 <= float(pt_c.x) <= 180.0
+                    )
+                except Exception:
+                    ok_c = False
+                mask_valid.append(ok_c)
+            g_tmp = g_tmp.iloc[np.asarray(mask_valid, dtype=bool)].copy()
+
+        if g_tmp.empty:
+            return "null"
+
         cols_drop = [
             c for c in g_tmp.columns
             if c != g_tmp.geometry.name and pd.api.types.is_datetime64_any_dtype(g_tmp[c])
@@ -1888,18 +1978,7 @@ with tab_principal:
             "#0ea5e9", "#d946ef", "#eab308", "#16a34a", "#2563eb",
         ]
 
-        predios_levantados_set = set()
-        if _gdf_lev is not None and not getattr(_gdf_lev, "empty", True):
-            col_pv_lev = next(
-                (c for c in ["Predio_Viv", "predio_viv", "PREDIO_VIV"] if c in _gdf_lev.columns),
-                None,
-            )
-            if col_pv_lev:
-                predios_levantados_set = {
-                    _normalizar_predio_viv(v)
-                    for v in _gdf_lev[col_pv_lev].tolist()
-                    if _normalizar_predio_viv(v) != ""
-                }
+        predios_levantados_set = _obtener_predios_levantados_con_coord(_gdf_lev)
 
         gdf_mr_prep = None
         if _gdf_mr is not None and not _gdf_mr.empty:
@@ -1920,8 +1999,8 @@ with tab_principal:
             if _gdf_col is not None and not _gdf_col.empty
             else "null"
         )
-        predios_geojson_str = _gdf_a_geojson_wgs84(_gdf_pred, geom_col_name="geom")
-        levantamientos_geojson_str = _gdf_a_geojson_wgs84(_gdf_lev, geom_col_name="geom")
+        predios_geojson_str = _gdf_a_geojson_wgs84(_gdf_pred, geom_col_name="geom", filtrar_coord_validas=False)
+        levantamientos_geojson_str = _gdf_a_geojson_wgs84(_gdf_lev, geom_col_name="geom", filtrar_coord_validas=True)
 
         if _df_metas_filt is not None and not _df_metas_filt.empty:
             df_meta_base = _df_metas_filt.groupby(
@@ -2093,8 +2172,11 @@ with tab_principal:
                                 es_ext_v = bool(ext_s.loc[idx_pt])
                                 pred_raw_v = str(pred_s.loc[idx_pt])
                                 pred_norm_v = _normalizar_predio_viv(pred_raw_v)
+                                coord_ok_pt = _coord_valida(row_pt["latitud"], row_pt["longitud"])
                                 esta_levantado_v = (
-                                    pred_norm_v != "" and pred_norm_v in predios_levantados_set
+                                    coord_ok_pt
+                                    and pred_norm_v != ""
+                                    and pred_norm_v in predios_levantados_set
                                 )
                                 if not esta_levantado_v:
                                     color_pt = "#ef4444"
@@ -3173,6 +3255,7 @@ with tab_principal:
         _fragmento_principal(filtro_personal_prin)
     else:
         _pintar_dashboard_unico(filtro_personal_prin)
+        
 # ------------------------------------------------------------------------------
 # SECCIÓN 8.5 PESTAÑA: MAPA POLÍGONOS
 # ------------------------------------------------------------------------------
