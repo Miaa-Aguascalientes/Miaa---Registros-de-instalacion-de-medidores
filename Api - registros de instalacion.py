@@ -1739,6 +1739,12 @@ with tab_principal:
     import json as _json
     from streamlit.components.v1 import html as _components_html
 
+    gdf_predios_src = (
+        globals().get("gdf_predios_mr60zlink")
+        if "gdf_predios_mr60zlink" in globals()
+        else None
+    )
+
     def _formato_badge_conteo(n):
         n_int = int(n)
         if n_int >= 1000:
@@ -1759,12 +1765,28 @@ with tab_principal:
         except Exception:
             return s_id
 
+    def _gdf_a_geojson_wgs84(gdf_in, geom_col_name="geom"):
+        if gdf_in is None or gdf_in.empty:
+            return "null"
+        g_tmp = gdf_in.copy()
+        if geom_col_name in g_tmp.columns and g_tmp.geometry.name != geom_col_name:
+            g_tmp = g_tmp.set_geometry(geom_col_name)
+        if g_tmp.crs is None:
+            g_tmp = g_tmp.set_crs("EPSG:4326", allow_override=True)
+        elif str(g_tmp.crs) != "EPSG:4326":
+            g_tmp = g_tmp.to_crs("EPSG:4326")
+        cols_drop = [c for c in g_tmp.columns if c != g_tmp.geometry.name and pd.api.types.is_datetime64_any_dtype(g_tmp[c])]
+        if cols_drop:
+            g_tmp = g_tmp.drop(columns=cols_drop)
+        return g_tmp.to_json()
+
     @st.cache_data(show_spinner=False)
     def _precalcular_tres_modos(
         firma_df,
         firma_metas,
         firma_mr,
         firma_col,
+        firma_pred,
         es_oscuro_flag,
         azul_texto_val,
         meta_tot_val,
@@ -1774,6 +1796,7 @@ with tab_principal:
         _df_metas_filt,
         _gdf_mr,
         _gdf_col,
+        _gdf_pred,
         _theme_snap,
     ):
         colores_pol_paleta = [
@@ -1802,6 +1825,7 @@ with tab_principal:
             if _gdf_col is not None and not _gdf_col.empty
             else "null"
         )
+        predios_geojson_str = _gdf_a_geojson_wgs84(_gdf_pred, geom_col_name="geom")
 
         if _df_metas_filt is not None and not _df_metas_filt.empty:
             df_meta_base = _df_metas_filt.groupby(
@@ -2304,6 +2328,7 @@ with tab_principal:
 
                     const polGeojson = {gdf_geojson_str};
                     const colGeojson = {col_geojson_str};
+                    const prediosGeojson = {predios_geojson_str};
                     const poligonosData = {_json.dumps(pol_js)};
 
                     const polLayerMap = {{}};
@@ -2316,6 +2341,7 @@ with tab_principal:
                     const fgPolMr = L.layerGroup().addTo(map);
                     const fgPorcInst = L.layerGroup();
                     const fgColonias = L.layerGroup();
+                    const fgPrediosMr60 = L.layerGroup();
                     const fgBadges = L.layerGroup().addTo(map);
                     const fgExtActivo = L.layerGroup().addTo(map);
                     const fgMiaaActivo = L.layerGroup().addTo(map);
@@ -2324,6 +2350,32 @@ with tab_principal:
                         L.geoJSON(colGeojson, {{
                             style: {{ color: '{azul_texto_val}', weight: 1.1, fillOpacity: 0.05 }}
                         }}).addTo(fgColonias);
+                    }}
+
+                    if (prediosGeojson) {{
+                        L.geoJSON(prediosGeojson, {{
+                            style: {{
+                                color: '#000000',
+                                weight: 1.2,
+                                opacity: 0.9,
+                                fill: false,
+                                fillOpacity: 0
+                            }},
+                            onEachFeature: function(feat, layer) {{
+                                const p = feat.properties || {{}};
+                                const keys = Object.keys(p);
+                                if (keys.length > 0) {{
+                                    let rowsHtml = `<div class="pol-popup-grid"><div class="pol-popup-title">Predios_MR60ZLINK</div>`;
+                                    for (const k of keys) {{
+                                        if (k === 'geom' || k === 'geometry') continue;
+                                        const val = (p[k] !== undefined && p[k] !== null && String(p[k]).trim() !== '') ? String(p[k]) : 'N/D';
+                                        rowsHtml += filaPopup(k, val);
+                                    }}
+                                    rowsHtml += `</div>`;
+                                    layer.bindPopup(rowsHtml, {{ maxWidth: 300 }});
+                                }}
+                            }}
+                        }}).addTo(fgPrediosMr60);
                     }}
 
                     function extraerFid(props) {{
@@ -2582,6 +2634,7 @@ with tab_principal:
                             "Polígonos Instalación MR": fgPolMr,
                             "Porcentaje de Instalación": fgPorcInst,
                             "Polígonos de Colonias": fgColonias,
+                            "Predios MR60ZLINK": fgPrediosMr60,
                             "Conteo por Polígono": fgBadges,
                             "Instalaciones Externo": fgExtActivo,
                             "Instalaciones MIAA": fgMiaaActivo
@@ -2650,6 +2703,7 @@ with tab_principal:
     firma_metas_str = _hash_df_ligero(df_metas_filtrado)
     firma_mr_str = _hash_df_ligero(gdf_poligonos_mr)
     firma_col_str = _hash_df_ligero(gdf_colonias)
+    firma_pred_str = _hash_df_ligero(gdf_predios_src)
 
     theme_snapshot = {
         "card_bg": THEME["card_bg"],
@@ -2666,6 +2720,7 @@ with tab_principal:
         firma_metas_str,
         firma_mr_str,
         firma_col_str,
+        firma_pred_str,
         ES_OSCURO,
         AZUL_TEXTO,
         meta_total,
@@ -2675,6 +2730,7 @@ with tab_principal:
         df_metas_filtrado,
         gdf_poligonos_mr,
         gdf_colonias,
+        gdf_predios_src,
         theme_snapshot,
     )
 
