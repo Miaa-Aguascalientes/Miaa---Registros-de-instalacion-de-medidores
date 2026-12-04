@@ -2915,11 +2915,11 @@ with tab_principal:
                         labels=est["tipo_labels"],
                         values=est["tipo_vals"],
                         hole=0.5,
-                        domain=dict(x=[0.0, 0.62], y=[0.05, 0.95]),
+                        domain=dict(x=[0.0, 0.62], y=[0.04, 0.96]),
                         textinfo="value+percent",
                         texttemplate="%{value} (%{percent})",
                         textposition="outside",
-                        textfont=dict(color=THEME["plotly_font"], size=9),
+                        textfont=dict(color=THEME["plotly_font"], size=8.5),
                         marker=dict(colors=colores_pie),
                         hovertemplate=(
                             "<b>%{label}</b><br>Cantidad: %{value:,}<br>Porcentaje: %{percent}<extra></extra>"
@@ -2928,8 +2928,8 @@ with tab_principal:
                 )
                 aplicar_estilo_plotly(
                     fig_pie,
-                    margin=dict(t=25, b=25, l=10, r=130),
-                    height=245,
+                    margin=dict(t=14, b=14, l=8, r=125),
+                    height=185,
                     showlegend=True,
                     legend=dict(
                         orientation="v",
@@ -2937,7 +2937,7 @@ with tab_principal:
                         y=0.5,
                         xanchor="left",
                         x=1.02,
-                        font=dict(size=9, color=THEME["plotly_font"]),
+                        font=dict(size=8.5, color=THEME["plotly_font"]),
                     ),
                 )
                 st.plotly_chart(
@@ -2967,8 +2967,9 @@ with tab_principal:
                             labels=["CUADRO", "REGISTRO"],
                             values=[cnt_cuadro, cnt_reg],
                             hole=0.6,
+                            domain=dict(x=[0.08, 0.92], y=[0.12, 0.92]),
                             textinfo="value+percent",
-                            textfont=dict(color=THEME["plotly_font"], size=10),
+                            textfont=dict(color=THEME["plotly_font"], size=9),
                             marker=dict(
                                 colors=[
                                     AZUL_TEXTO,
@@ -2983,21 +2984,28 @@ with tab_principal:
                             dict(
                                 text=txt_centro,
                                 x=0.5,
-                                y=0.5,
-                                font_size=16,
+                                y=0.52,
+                                font_size=13,
                                 font_color=THEME["plotly_font"],
                                 font_weight="bold",
                                 showarrow=False,
                             )
                         ],
-                        margin=dict(t=5, b=5, l=5, r=5),
-                        height=245,
+                        margin=dict(t=4, b=4, l=4, r=4),
+                        height=185,
                         showlegend=True,
-                        legend=dict(orientation="h", y=-0.2, font=dict(size=9, color=THEME["plotly_font"])),
+                        legend=dict(
+                            orientation="h",
+                            yanchor="bottom",
+                            y=-0.16,
+                            xanchor="center",
+                            x=0.5,
+                            font=dict(size=8.5, color=THEME["plotly_font"]),
+                        ),
                     )
                 else:
                     fig_cr = go.Figure(go.Pie(labels=["Sin Datos"], values=[0], hole=0.6))
-                    aplicar_estilo_plotly(fig_cr, height=245)
+                    aplicar_estilo_plotly(fig_cr, margin=dict(t=4, b=4, l=4, r=4), height=185)
 
                 st.plotly_chart(
                     fig_cr,
@@ -3026,13 +3034,13 @@ with tab_principal:
                 )
                 fig_mes_h.update_traces(
                     textposition="outside",
-                    textfont_size=10,
+                    textfont_size=9.5,
                     textfont_color=THEME["plotly_font"],
                 )
                 aplicar_estilo_plotly(
                     fig_mes_h,
                     margin=dict(t=4, b=4, l=5, r=42),
-                    height=245,
+                    height=185,
                     xaxis=dict(
                         showgrid=False,
                         showticklabels=False,
@@ -3042,7 +3050,7 @@ with tab_principal:
                     yaxis=dict(
                         showgrid=False,
                         title=None,
-                        tickfont=dict(size=10, color=THEME["plotly_font"]),
+                        tickfont=dict(size=9.5, color=THEME["plotly_font"]),
                         categoryorder="array",
                         categoryarray=mes_lbls,
                     ),
@@ -3057,13 +3065,13 @@ with tab_principal:
         with col_g4:
             with st.container(border=True):
                 st.markdown(
-                    "<p class='section-title' style='margin-bottom:8px;'>Total de Anomalías</p>",
+                    "<p class='section-title' style='margin-bottom:6px;'>Total de Anomalías</p>",
                     unsafe_allow_html=True,
                 )
                 st.markdown(
-                    f'<div style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; height: 245px;">'
-                    f'<div style="font-size: 42px; color: #e11d48;"><i class="fa-solid fa-triangle-exclamation"></i></div>'
-                    f'<div style="font-size: 38px; font-weight: bold; color: {THEME["text"]};">{est["tot_anom"]:,}</div>'
+                    f'<div style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; height: 185px;">'
+                    f'<div style="font-size: 32px; color: #e11d48;"><i class="fa-solid fa-triangle-exclamation"></i></div>'
+                    f'<div style="font-size: 30px; font-weight: bold; color: {THEME["text"]};">{est["tot_anom"]:,}</div>'
                     f'</div>',
                     unsafe_allow_html=True,
                 )
