@@ -2109,15 +2109,7 @@ with tab_principal:
 
                     sub_lotes_final = sub_lotes_sec.iloc[np.asarray(mask_dentro, dtype=bool)]
                     if not sub_lotes_final.empty:
-                        cols_lote_keep = [
-                            c for c in [
-                                "id", "CVE_CAT_OR", "NOM_ASEN", "TIPO", "NOMBRE_COM",
-                                "Sector", "Distrito", "Col_atl", "MR", "Sector_comercial",
-                                "Orden_inst", "SHAPE_STAr", gdf_lotes_wgs.geometry.name,
-                            ]
-                            if c in sub_lotes_final.columns
-                        ]
-                        lotes_geojson_por_pol[fk_m] = sub_lotes_final[cols_lote_keep].to_json()
+                        lotes_geojson_por_pol[fk_m] = sub_lotes_final[[gdf_lotes_wgs.geometry.name]].to_json()
                 except Exception:
                     pass
 
@@ -2657,6 +2649,7 @@ with tab_principal:
 
                     const polLayerMap = {{}};
                     const polPopupMap = {{}};
+                    const polCenterMap = {{}};
                     const ptsExtLayerMap = {{}};
                     const ptsMiaaLayerMap = {{}};
                     const ptsLevLayerMap = {{}};
@@ -2776,6 +2769,11 @@ with tab_principal:
                                 if (fk) {{
                                     polLayerMap[fk] = layer;
                                     polPopupMap[fk] = popHtml;
+                                    try {{
+                                        if (layer.getBounds && layer.getBounds().isValid()) {{
+                                            polCenterMap[fk] = layer.getBounds().getCenter();
+                                        }}
+                                    }} catch (e) {{}}
                                 }}
                                 layer.bindPopup(popHtml, {{ maxWidth: 310 }});
                                 layer.on('click', function(e) {{
@@ -2813,10 +2811,15 @@ with tab_principal:
                         const grpLev = L.layerGroup();
                         const grpLotes = L.layerGroup();
 
+                        if (!polCenterMap[p.fid] && p.lat !== undefined && p.lon !== undefined) {{
+                            polCenterMap[p.fid] = L.latLng(p.lat, p.lon);
+                        }}
+
                         if (p.lotes_geojson) {{
                             try {{
                                 const parsedLotes = JSON.parse(p.lotes_geojson);
                                 L.geoJSON(parsedLotes, {{
+                                    interactive: false,
                                     style: function() {{
                                         return {{
                                             color: '#000000',
@@ -2825,20 +2828,6 @@ with tab_principal:
                                             fillColor: '#000000',
                                             fillOpacity: 0.03
                                         }};
-                                    }},
-                                    onEachFeature: function(fLot, lLot) {{
-                                        const lp = fLot.properties || {{}};
-                                        const popLote =
-                                            `<div class="pol-popup-grid">` +
-                                            `<div class="pol-popup-title">Lote (ID: ${{pickCampo(lp, ['id'])}})</div>` +
-                                            filaPopup('Sector_comercial', pickCampo(lp, ['Sector_comercial', 'sector_comercial'])) +
-                                            filaPopup('CVE_CAT_OR', pickCampo(lp, ['CVE_CAT_OR', 'cve_cat_or'])) +
-                                            filaPopup('Colonia', pickCampo(lp, ['Col_atl', 'NOM_ASEN'])) +
-                                            filaPopup('Sector', pickCampo(lp, ['Sector'])) +
-                                            filaPopup('Distrito', pickCampo(lp, ['Distrito'])) +
-                                            filaPopup('MR', pickCampo(lp, ['MR'])) +
-                                            `</div>`;
-                                        lLot.bindPopup(popLote, {{ maxWidth: 280 }});
                                     }}
                                 }}).addTo(grpLotes);
                             }} catch (e) {{}}
@@ -2910,7 +2899,7 @@ with tab_principal:
                         const mk = L.marker([p.lat, p.lon], {{ icon: icon, zIndexOffset: 500 }}).addTo(fgBadges);
                         mk.on('click', function(e) {{
                             L.DomEvent.stopPropagation(e);
-                            togglePoligono(p.fid, null, false);
+                            togglePoligono(p.fid, polCenterMap[p.fid] || null, false);
                         }});
                     }});
 
@@ -2952,9 +2941,6 @@ with tab_principal:
                         fgLevActivo.clearLayers();
                         fgLotesActivo.clearLayers();
                         poligonosData.forEach(function(p) {{
-                            if (lotesLayerMap[p.fid]) {{
-                                lotesLayerMap[p.fid].eachLayer(function(l) {{ fgLotesActivo.addLayer(l); }});
-                            }}
                             if (ptsExtLayerMap[p.fid]) {{
                                 ptsExtLayerMap[p.fid].eachLayer(function(l) {{ fgExtActivo.addLayer(l); }});
                             }}
@@ -2990,14 +2976,15 @@ with tab_principal:
                         if (badgeElMap[fid]) badgeElMap[fid].classList.add('pol-badge-active');
                         if (polLayerMap[fid]) {{
                             polLayerMap[fid].setStyle({{ weight: 3, fillOpacity: 0.42 }});
-                            if (polPopupMap[fid] && latlngPos) {{
+                            const targetPos = latlngPos || polCenterMap[fid] || null;
+                            if (polPopupMap[fid] && targetPos) {{
                                 if (openPopupManual) {{
                                     L.popup({{ maxWidth: 310 }})
-                                        .setLatLng(latlngPos)
+                                        .setLatLng(targetPos)
                                         .setContent(polPopupMap[fid])
                                         .openOn(map);
                                 }} else {{
-                                    polLayerMap[fid].openPopup(latlngPos);
+                                    polLayerMap[fid].openPopup(targetPos);
                                 }}
                             }}
                         }}
