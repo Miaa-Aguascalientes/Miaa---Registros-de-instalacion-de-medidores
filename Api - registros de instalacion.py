@@ -1787,6 +1787,20 @@ with tab_principal:
         except Exception:
             return False
 
+    def _formatear_fecha_ddmmyyyy_hm(val):
+        if val is None or (isinstance(val, float) and pd.isna(val)):
+            return "N/D"
+        s = str(val).strip()
+        if not s or s.upper() in ("NONE", "NAN", "NULL", "NAT", "N/D"):
+            return "N/D"
+        dt_p = pd.to_datetime(s, errors="coerce")
+        if pd.notna(dt_p):
+            return dt_p.strftime("%d/%m/%Y %H:%M")
+        m_iso = re.match(r"^(\d{4})-(\d{2})-(\d{2})[T\s](\d{2}):(\d{2})", s)
+        if m_iso:
+            return f"{m_iso.group(3)}/{m_iso.group(2)}/{m_iso.group(1)} {m_iso.group(4)}:{m_iso.group(5)}"
+        return s
+
     def _formato_badge_conteo(n):
         n_int = int(n)
         if n_int >= 1000:
@@ -1823,7 +1837,7 @@ with tab_principal:
             return None
 
         sql_lev = (
-            'SELECT fid, "medidorId", serie, "usuarioNombre", "fechaRegistro", '
+            'SELECT fid, serie, domicilio, colonia, "fechaRegistro", '
             '"Predio_Viv", latitud, longitud, "Latitud", "Longitud", '
             'ST_Transform(geom, 4326) AS geom '
             'FROM "Usuarios"."levantamientos" '
@@ -1856,7 +1870,6 @@ with tab_principal:
         if eng is None:
             return None
 
-        # Simplificación ligera en grados (~0.5m) para acelerar drásticamente el envío al navegador
         sql_lotes = (
             'SELECT id, "Sector_comercial", '
             'ST_SimplifyPreserveTopology(ST_Transform(geom, 4326), 0.000005) AS geom '
@@ -1932,7 +1945,6 @@ with tab_principal:
         gdf_lev_wgs = _preparar_gdf_wgs84_rapido(_gdf_lev, geom_col_name="geom")
         gdf_lotes_wgs = _preparar_gdf_wgs84_rapido(_gdf_lotes, geom_col_name="geom")
 
-        # Set de predios levantados vectorizado
         predios_levantados_set = set()
         if gdf_lev_wgs is not None and not gdf_lev_wgs.empty:
             col_pv = next((c for c in ["Predio_Viv", "predio_viv", "PREDIO_VIV"] if c in gdf_lev_wgs.columns), None)
@@ -1958,7 +1970,6 @@ with tab_principal:
             base_map_lon = float(lon_c_val)
             base_map_lat = float(lat_c_val)
 
-        # Levantamientos por polígono vía spatial join vectorizado
         lev_por_pol = {}
         if gdf_mr_prep is not None and not gdf_mr_prep.empty and gdf_lev_wgs is not None and not gdf_lev_wgs.empty:
             gdf_lev_pts = gdf_lev_wgs.copy()
@@ -1981,29 +1992,31 @@ with tab_principal:
                 )
                 if not joined_lev.empty:
                     col_pv_l = next((c for c in ["Predio_Viv", "predio_viv", "PREDIO_VIV"] if c in joined_lev.columns), None)
+                    col_dom_l = next((c for c in ["domicilio", "Domicilio", "DOMICILIO"] if c in joined_lev.columns), None)
+                    col_col_l = next((c for c in ["colonia", "Colonia", "COLONIA"] if c in joined_lev.columns), None)
+                    col_fec_l = next((c for c in ["fechaRegistro", "fecharegistro", "fecha_registro", "fecha"] if c in joined_lev.columns), None)
                     for fk_l, grp_l in joined_lev.groupby("_fid_key"):
                         grp_u = grp_l[~grp_l.index.duplicated(keep="first")]
                         lats_a = grp_u["_rep_lat"].to_numpy(dtype=float)
                         lons_a = grp_u["_rep_lon"].to_numpy(dtype=float)
                         pvs_a = grp_u[col_pv_l].fillna("").astype(str).tolist() if col_pv_l else [""] * len(grp_u)
                         sers_a = grp_u["serie"].fillna("").astype(str).tolist() if "serie" in grp_u.columns else [""] * len(grp_u)
-                        meds_a = grp_u["medidorId"].fillna("").astype(str).tolist() if "medidorId" in grp_u.columns else [""] * len(grp_u)
-                        usus_a = grp_u["usuarioNombre"].fillna("").astype(str).tolist() if "usuarioNombre" in grp_u.columns else [""] * len(grp_u)
-                        fecs_a = grp_u["fechaRegistro"].fillna("").astype(str).tolist() if "fechaRegistro" in grp_u.columns else [""] * len(grp_u)
+                        doms_a = grp_u[col_dom_l].fillna("N/D").astype(str).tolist() if col_dom_l else ["N/D"] * len(grp_u)
+                        cols_a = grp_u[col_col_l].fillna("N/D").astype(str).tolist() if col_col_l else ["N/D"] * len(grp_u)
+                        fecs_a = [_formatear_fecha_ddmmyyyy_hm(v) for v in grp_u[col_fec_l].tolist()] if col_fec_l else ["N/D"] * len(grp_u)
                         lev_por_pol[str(fk_l)] = [
                             {
                                 "lat": float(la),
                                 "lon": float(lo),
                                 "predio": pv,
                                 "serie": se,
-                                "medidor_id": me,
-                                "usuario": us,
+                                "domicilio": do if str(do).strip() else "N/D",
+                                "colonia": co if str(co).strip() else "N/D",
                                 "fecha": fe,
                             }
-                            for la, lo, pv, se, me, us, fe in zip(lats_a, lons_a, pvs_a, sers_a, meds_a, usus_a, fecs_a)
+                            for la, lo, pv, se, do, co, fe in zip(lats_a, lons_a, pvs_a, sers_a, doms_a, cols_a, fecs_a)
                         ]
 
-        # Lotes por polígono usando spatial join vectorizado (mucho más rápido que iterrows + buffer)
         lotes_geojson_por_pol = {}
         if gdf_mr_prep is not None and not gdf_mr_prep.empty and gdf_lotes_wgs is not None and not gdf_lotes_wgs.empty:
             lotes_clean = gdf_lotes_wgs[[gdf_lotes_wgs.geometry.name]].copy()
@@ -2709,16 +2722,16 @@ with tab_principal:
                         (p.levantamientos || []).forEach(function(lv) {{
                             const predV = lv.predio || 'N/D';
                             const serV = lv.serie || 'N/D';
-                            const medIdV = lv.medidor_id || 'N/D';
-                            const usuV = lv.usuario || 'N/D';
+                            const domV = lv.domicilio || 'N/D';
+                            const colV = lv.colonia || 'N/D';
                             const fecV = lv.fecha || 'N/D';
                             const popLev =
                                 `<div class="pol-popup-grid">` +
                                 `<div class="pol-popup-title">Levantamiento (Predio_Viv: ${{predV}})</div>` +
                                 filaPopup('Predio_Viv', predV) +
                                 filaPopup('Serie', serV) +
-                                filaPopup('medidorId', medIdV) +
-                                filaPopup('Usuario', usuV) +
+                                filaPopup('Domicilio', domV) +
+                                filaPopup('Colonia', colV) +
                                 filaPopup('Fecha', fecV) +
                                 `</div>`;
                             const cmLev = L.circleMarker([lv.lat, lv.lon], {{
