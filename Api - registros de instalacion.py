@@ -1790,6 +1790,7 @@ with tab_principal:
     import re as _re_lt
     import json as _json
     from shapely import wkb as _wkb_lt, wkt as _wkt_lt
+    from shapely.geometry import mapping as _geom_mapping
     from sqlalchemy import create_engine as _create_engine_lt, text as _text_lt
     from streamlit.components.v1 import html as _components_html
 
@@ -2189,13 +2190,8 @@ with tab_principal:
 
         lotes_por_pol = {}
         if gdf_mr_prep is not None and not gdf_mr_prep.empty and gdf_lotes_wgs is not None and not gdf_lotes_wgs.empty:
-            gdf_lotes_rep = gdf_lotes_wgs.copy()
-            gdf_lotes_rep["geometry"] = gdf_lotes_rep.geometry.representative_point()
-            pts_lt_all = gdf_lotes_rep.geometry
-            lats_lt_all = pts_lt_all.y.to_numpy(dtype=np.float64)
-            lons_lt_all = pts_lt_all.x.to_numpy(dtype=np.float64)
-
             n_lt = len(gdf_lotes_wgs)
+            geoms_lt_all = gdf_lotes_wgs.geometry.to_numpy()
             id_lt_arr = gdf_lotes_wgs["id"].fillna("").astype(str).to_numpy() if "id" in gdf_lotes_wgs.columns else np.full(n_lt, "")
             fid_lt_arr = gdf_lotes_wgs["fid"].fillna("").astype(str).to_numpy() if "fid" in gdf_lotes_wgs.columns else np.full(n_lt, "")
             cve_lt_arr = gdf_lotes_wgs["CVE_CAT_OR"].fillna("").astype(str).to_numpy() if "CVE_CAT_OR" in gdf_lotes_wgs.columns else np.full(n_lt, "")
@@ -2215,8 +2211,7 @@ with tab_principal:
 
             def _item_lote(pos_i):
                 return {
-                    "lat": float(lats_lt_all[pos_i]),
-                    "lon": float(lons_lt_all[pos_i]),
+                    "geojson": _geom_mapping(geoms_lt_all[pos_i]),
                     "id_lote": str(id_lt_arr[pos_i]),
                     "fid_lote": str(fid_lt_arr[pos_i]),
                     "cve_cat": str(cve_lt_arr[pos_i]),
@@ -2244,6 +2239,8 @@ with tab_principal:
 
             if len(lotes_por_pol) < len(gdf_mr_prep):
                 try:
+                    gdf_lotes_rep = gdf_lotes_wgs.copy()
+                    gdf_lotes_rep["geometry"] = gdf_lotes_rep.geometry.representative_point()
                     joined_lotes = gpd.sjoin(
                         gdf_lotes_rep,
                         gdf_mr_prep[["_fid_key", "geometry"]],
@@ -3011,6 +3008,7 @@ with tab_principal:
                     }});
 
                     (p.lotes || []).forEach(function(lt) {{
+                        if (!lt.geojson) return;
                         const idLt = lt.id_lote || 'N/D';
                         const fidLt = lt.fid_lote || 'N/D';
                         const cveLt = lt.cve_cat || 'N/D';
@@ -3039,15 +3037,17 @@ with tab_principal:
                             filaPopup('Sector_comercial', secComLt) +
                             filaPopup('Orden_inst', ordenLt) +
                             `</div>`;
-                        const cmLt = L.circleMarker([lt.lat, lt.lon], {{
+                        const polyLt = L.geoJSON(lt.geojson, {{
                             renderer: canvasRenderer,
-                            radius: 5,
-                            color: '#0369a1',
-                            fillColor: '#00e5ff',
-                            fillOpacity: 0.96,
-                            weight: 1.6
+                            style: {{
+                                color: '#000000',
+                                weight: 1.4,
+                                opacity: 0.95,
+                                fillColor: '#000000',
+                                fillOpacity: 0.0
+                            }}
                         }}).bindPopup(popLt, {{ maxWidth: 290 }});
-                        cmLt.addTo(grpLotes);
+                        polyLt.addTo(grpLotes);
                     }});
 
                     ptsExtLayerMap[p.fid] = grpExt;
