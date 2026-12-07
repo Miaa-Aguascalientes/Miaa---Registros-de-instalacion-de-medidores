@@ -1792,41 +1792,59 @@ with tab_principal:
         s = str(val).strip()
         if not s or s.upper() in ("NONE", "NAN", "NULL", "NAT", "N/A", "N/D", "SIN DATO", "0", "0.0"):
             return "Sin dato"
-        if "DIÁMETRO" in s.upper() or "DIAMETRO" in s.upper() or '"' in s:
+        if '"' in s:
             return s
-        s_limpio = s.replace(",", ".")
+        s_norm = re.sub(r"\s+", " ", s.replace(",", ".")).strip()
+        s_low = s_norm.lower()
         equivalencias = {
-            "0.5": 'Diámetro 1/2"',
-            "1/2": 'Diámetro 1/2"',
-            "13": 'Diámetro 1/2"',
-            "15": 'Diámetro 1/2"',
-            "0.75": 'Diámetro 3/4"',
-            "3/4": 'Diámetro 3/4"',
-            "19": 'Diámetro 3/4"',
-            "20": 'Diámetro 3/4"',
-            "1": 'Diámetro 1"',
-            "1.0": 'Diámetro 1"',
-            "25": 'Diámetro 1"',
-            "1.25": 'Diámetro 1 1/4"',
-            "1 1/4": 'Diámetro 1 1/4"',
-            "32": 'Diámetro 1 1/4"',
-            "1.5": 'Diámetro 1 1/2"',
-            "1.50": 'Diámetro 1 1/2"',
-            "1 1/2": 'Diámetro 1 1/2"',
-            "38": 'Diámetro 1 1/2"',
-            "40": 'Diámetro 1 1/2"',
-            "2": 'Diámetro 2"',
-            "2.0": 'Diámetro 2"',
-            "50": 'Diámetro 2"',
-            "3": 'Diámetro 3"',
-            "3.0": 'Diámetro 3"',
-            "75": 'Diámetro 3"',
-            "80": 'Diámetro 3"',
-            "4": 'Diámetro 4"',
-            "4.0": 'Diámetro 4"',
-            "100": 'Diámetro 4"',
+            "0.5": '1/2"',
+            ".5": '1/2"',
+            "0.50": '1/2"',
+            "1/2": '1/2"',
+            "1/2 pulg": '1/2"',
+            "1/2 pulgadas": '1/2"',
+            "13": '1/2"',
+            "15": '1/2"',
+            "0.75": '3/4"',
+            ".75": '3/4"',
+            "3/4": '3/4"',
+            "3/4 pulg": '3/4"',
+            "3/4 pulgadas": '3/4"',
+            "19": '3/4"',
+            "20": '3/4"',
+            "1": '1"',
+            "1.0": '1"',
+            "1.00": '1"',
+            "25": '1"',
+            "1.25": '1 1/4"',
+            "1 1/4": '1 1/4"',
+            "32": '1 1/4"',
+            "1.5": '1 1/2"',
+            "1.50": '1 1/2"',
+            "1 1/2": '1 1/2"',
+            "38": '1 1/2"',
+            "40": '1 1/2"',
+            "2": '2"',
+            "2.0": '2"',
+            "2.00": '2"',
+            "50": '2"',
+            "3": '3"',
+            "3.0": '3"',
+            "3.00": '3"',
+            "75": '3"',
+            "80": '3"',
+            "4": '4"',
+            "4.0": '4"',
+            "4.00": '4"',
+            "100": '4"',
+            "6": '6"',
+            "6.0": '6"',
+            "150": '6"',
+            "8": '8"',
+            "8.0": '8"',
+            "200": '8"',
         }
-        return equivalencias.get(s_limpio, f'Diámetro {s}"')
+        return equivalencias.get(s_low, f'{s_norm}"')
 
     @st.cache_data(ttl=300, show_spinner=False)
     def _cargar_diametros_padron_cache(_eng_id_dummy=None):
@@ -3331,7 +3349,7 @@ with tab_principal:
                     "<p class='section-title'>Mapa de Instalaciones (Externo vs MIAA)</p>",
                     unsafe_allow_html=True,
                 )
-                _components_html(est["mapa_html"], height=540, scrolling=False)
+                _components_html(est["mapa_html"], height=585, scrolling=False)
 
         with col_grid_der:
             fila_sup_1, fila_sup_2 = st.columns([1.15, 0.85], gap="medium")
@@ -3362,7 +3380,7 @@ with tab_principal:
                     aplicar_estilo_plotly(
                         fig_pie,
                         margin=dict(t=14, b=14, l=8, r=125),
-                        height=215,
+                        height=205,
                         showlegend=True,
                         legend=dict(
                             orientation="v",
@@ -3425,7 +3443,7 @@ with tab_principal:
                                 )
                             ],
                             margin=dict(t=4, b=4, l=4, r=4),
-                            height=215,
+                            height=205,
                             showlegend=True,
                             legend=dict(
                                 orientation="h",
@@ -3438,7 +3456,7 @@ with tab_principal:
                         )
                     else:
                         fig_cr = go.Figure(go.Pie(labels=["Sin Datos"], values=[0], hole=0.6))
-                        aplicar_estilo_plotly(fig_cr, margin=dict(t=4, b=4, l=4, r=4), height=215)
+                        aplicar_estilo_plotly(fig_cr, margin=dict(t=4, b=4, l=4, r=4), height=205)
 
                     st.plotly_chart(
                         fig_cr,
@@ -3474,8 +3492,8 @@ with tab_principal:
                     )
                     aplicar_estilo_plotly(
                         fig_mes_h,
-                        margin=dict(t=4, b=4, l=5, r=42),
-                        height=215,
+                        margin=dict(t=8, b=8, l=5, r=44),
+                        height=265,
                         xaxis=dict(
                             showgrid=False,
                             showticklabels=False,
@@ -3535,15 +3553,15 @@ with tab_principal:
                             fig_diam,
                             annotations=[
                                 dict(
-                                    text=f"<b>{diam_total_global:,}</b><br><span style='font-size:8.5px;color:{THEME['text_muted']}'>medidores</span>",
+                                    text=f"<b>{diam_total_global:,}</b><br><span style='font-size:9px;color:{THEME['text_muted']}'>medidores</span>",
                                     x=0.5,
                                     y=0.5,
-                                    font=dict(size=12.5, color=THEME["plotly_font"]),
+                                    font=dict(size=13.5, color=THEME["plotly_font"]),
                                     showarrow=False,
                                 )
                             ],
-                            margin=dict(t=4, b=4, l=4, r=4),
-                            height=180,
+                            margin=dict(t=8, b=8, l=4, r=4),
+                            height=265,
                             showlegend=False,
                         )
                         st.plotly_chart(
@@ -3557,7 +3575,7 @@ with tab_principal:
                         for idx_d, (lbl_d, val_d) in enumerate(zip(diam_labels_global, diam_vals_global)):
                             c_dot = paleta_diam[idx_d % len(paleta_diam)]
                             filas_diam_html.append(
-                                f'<div style="display:flex; justify-content:space-between; align-items:center; padding:3px 4px; border-bottom:1px solid {THEME["border_soft"]}; font-size:10.5px;">'
+                                f'<div style="display:flex; justify-content:space-between; align-items:center; padding:4px 4px; border-bottom:1px solid {THEME["border_soft"]}; font-size:11px;">'
                                 f'<div style="display:flex; align-items:center; gap:6px; color:{THEME["text"]}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">'
                                 f'<span style="width:8px; height:8px; border-radius:50%; background:{c_dot}; display:inline-block; flex-shrink:0;"></span>'
                                 f'<span>{lbl_d}</span>'
@@ -3566,7 +3584,7 @@ with tab_principal:
                                 f'</div>'
                             )
                         st.markdown(
-                            f'<div style="display:flex; flex-direction:column; justify-content:center; height:180px; overflow-y:auto; padding-right:2px;">'
+                            f'<div style="display:flex; flex-direction:column; justify-content:center; height:265px; overflow-y:auto; padding-right:2px;">'
                             f'{"".join(filas_diam_html)}'
                             f'</div>',
                             unsafe_allow_html=True,
