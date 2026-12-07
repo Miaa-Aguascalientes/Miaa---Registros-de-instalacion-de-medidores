@@ -2515,6 +2515,8 @@ with tab_principal:
                     const badgeElMap = {{}};
                     let activoFid = null;
 
+                    // Activadas por default: Polígonos Instalación MR, Conteo por Polígono, Instalaciones Externo, Instalaciones MIAA
+                    // Desactivadas por default (sin eliminar): Porcentaje de Instalación, Polígonos de Colonias, Lotes (Predios_MR60ZLINK), Levantamientos
                     const fgPolMr = L.layerGroup().addTo(map);
                     const fgPorcInst = L.layerGroup();
                     const fgColonias = L.layerGroup();
@@ -2530,11 +2532,11 @@ with tab_principal:
                                 fillOpacity: 0.03
                             }};
                         }}
-                    }}).addTo(map);
+                    }});
                     const fgBadges = L.layerGroup().addTo(map);
                     const fgExtActivo = L.layerGroup().addTo(map);
                     const fgMiaaActivo = L.layerGroup().addTo(map);
-                    const fgLevActivo = L.layerGroup().addTo(map);
+                    const fgLevActivo = L.layerGroup();
 
                     if (colGeojson) {{
                         L.geoJSON(colGeojson, {{
@@ -2569,12 +2571,10 @@ with tab_principal:
                     function buildPoligonoPopupHtml(props, fk, tituloCabecera) {{
                         const p = props || {{}};
                         const fidVal = fk || pickCampo(p, ['fid']);
-                        const cpVal = pickCampo(p, ['CP', 'cp']);
                         const nombreComVal = pickCampo(p, ['NOMBRE_COM', 'nombre_com']);
                         const sectorVal = pickCampo(p, ['Sector', 'sector']);
                         const distritoVal = pickCampo(p, ['Distrito', 'distrito']);
                         const colAtlVal = pickCampo(p, ['Col_atl', 'col_atl', 'Colonia_ATL']);
-                        const usuarioVal = pickCampo(p, ['USUARIO', 'usuario']);
                         const secComVal = pickCampo(p, ['Sector_comercial', 'sector_comercial', '_sector_txt']);
                         const medidoresVal = pickCampo(p, ['Medidores', 'medidores', '_med_db']);
                         const areaKm2Val = pickCampo(p, ['area_km2', 'AREA_KM2']);
@@ -2584,12 +2584,10 @@ with tab_principal:
                         return (
                             `<div class="pol-popup-grid">` +
                             `<div class="pol-popup-title">${{tituloCabecera}} (FID: ${{fidVal}})</div>` +
-                            filaPopup('CP', cpVal) +
                             filaPopup('NOMBRE_COM', nombreComVal) +
                             filaPopup('Sector', sectorVal) +
                             filaPopup('Distrito', distritoVal) +
                             filaPopup('Col_atl', colAtlVal) +
-                            filaPopup('USUARIO', usuarioVal) +
                             filaPopup('Sector_comercial', secComVal) +
                             filaPopup('Medidores', medidoresVal) +
                             filaPopup('area_km2', areaKm2Val) +
