@@ -1739,73 +1739,21 @@ with tab_principal:
     import json as _json
     from streamlit.components.v1 import html as _components_html
 
-    def _buscar_objeto_pg(nombres_vars, nombres_fns):
-        for var_name in nombres_vars:
-            obj_g = globals().get(var_name)
-            if obj_g is not None and not getattr(obj_g, "empty", True):
-                return obj_g
-
-        if isinstance(getattr(st, "session_state", None), dict):
-            for key_s in nombres_vars:
-                obj_s = st.session_state.get(key_s)
-                if obj_s is not None and not getattr(obj_s, "empty", True):
-                    return obj_s
-
+    def _resolver_engine_pg():
         for eng_name in ("engine_pg", "pg_engine", "engine", "db_engine", "conn_pg", "con_pg", "conn"):
             eng_obj = globals().get(eng_name)
             if eng_obj is not None:
-                for sql_q in nombres_fns:
-                    try:
-                        res_q = gpd.read_postgis(sql_q, eng_obj, geom_col="geom")
-                        if res_q is not None and not res_q.empty:
-                            return res_q
-                    except Exception:
-                        pass
-
+                return eng_obj
         for fn_name in ("get_pg_engine", "obtener_engine_pg", "get_engine_pg", "conectar_postgres", "get_postgres_engine"):
             fn_obj = globals().get(fn_name)
             if callable(fn_obj):
                 try:
                     eng_fn = fn_obj()
-                    for sql_q in nombres_fns:
-                        res_q = gpd.read_postgis(sql_q, eng_fn, geom_col="geom")
-                        if res_q is not None and not res_q.empty:
-                            return res_q
+                    if eng_fn is not None:
+                        return eng_fn
                 except Exception:
                     pass
-
         return None
-
-    def _cargar_levantamientos_pg():
-        sql_lev = (
-            'SELECT fid, "medidorId", serie, toma, domicilio, colonia, '
-            'latitud, longitud, "precisionGps", "ajusteManual", observaciones, '
-            '"usuarioNombre", "fechaRegistro", activo, "Predio_Viv", "Latitud", "Longitud", geom '
-            'FROM "Usuarios"."levantamientos"'
-        )
-        sql_lev_fallback = 'SELECT * FROM "Usuarios"."levantamientos"'
-        return _buscar_objeto_pg(
-            ["gdf_levantamientos", "levantamientos_gdf", "df_levantamientos"],
-            [sql_lev, sql_lev_fallback],
-        )
-
-    def _cargar_predios_lotes_pg():
-        sql_lotes = (
-            'SELECT id, "CVE_CAT_OR", "SHAPE_STAr", "NOM_ASEN", "TIPO", "NOMBRE_COM", '
-            '"Sector", "Distrito", "Col_atl", "MR", "Sector_comercial", "Orden_inst", geom '
-            'FROM "Usuarios"."Predios_MR60ZLINK" '
-            'WHERE geom IS NOT NULL'
-        )
-        sql_lotes_fallback = (
-            'SELECT * FROM "Usuarios"."Predios_MR60ZLINK" WHERE geom IS NOT NULL'
-        )
-        return _buscar_objeto_pg(
-            ["gdf_predios_lotes", "predios_mr60zlink_gdf", "gdf_lotes"],
-            [sql_lotes, sql_lotes_fallback],
-        )
-
-    gdf_levantamientos_src = _cargar_levantamientos_pg()
-    gdf_predios_lotes_src = _cargar_predios_lotes_pg()
 
     def _normalizar_predio_viv(val):
         if val is None or (isinstance(val, float) and pd.isna(val)):
@@ -1824,11 +1772,8 @@ with tab_principal:
     def _normalizar_sector_comercial(val):
         if val is None or (isinstance(val, float) and pd.isna(val)):
             return ""
-        s = str(val).strip().upper()
-        if s in ("", "NONE", "NAN", "NULL", "N/A", "N/D"):
-            return ""
-        s = re.sub(r"\s+", "", s)
-        return s
+        s = re.sub(r"\s+", "", str(val).strip().upper())
+        return "" if s in ("", "NONE", "NAN", "NULL", "N/A", "N/D") else s
 
     def _coord_valida(lat_v, lon_v):
         try:
@@ -1836,75 +1781,17 @@ with tab_principal:
                 return False
             la = float(lat_v)
             lo = float(lon_v)
-            if not (np.isfinite(la) and np.isfinite(lo)):
+            if not (np.isfinite(la) and np.isfinite(lo)) or (la == 0.0 and lo == 0.0):
                 return False
-            if la == 0.0 and lo == 0.0:
-                return False
-            if abs(la) <= 90.0 and abs(lo) <= 180.0:
-                return True
-            if abs(lo) <= 90.0 and abs(la) <= 180.0:
-                return True
-            if abs(la) > 180.0 or abs(lo) > 180.0:
-                return True
-            return False
+            return (abs(la) <= 90.0 and abs(lo) <= 180.0) or (abs(lo) <= 90.0 and abs(la) <= 180.0) or (abs(la) > 180.0 or abs(lo) > 180.0)
         except Exception:
             return False
-
-    def _obtener_predios_levantados_con_coord(gdf_lev_in):
-        validos = set()
-        if gdf_lev_in is None or getattr(gdf_lev_in, "empty", True):
-            return validos
-
-        col_pv = next(
-            (c for c in ["Predio_Viv", "predio_viv", "PREDIO_VIV"] if c in gdf_lev_in.columns),
-            None,
-        )
-        if not col_pv:
-            return validos
-
-        col_lat_min = "latitud" if "latitud" in gdf_lev_in.columns else None
-        col_lon_min = "longitud" if "longitud" in gdf_lev_in.columns else None
-        col_lat_may = "Latitud" if "Latitud" in gdf_lev_in.columns else None
-        col_lon_may = "Longitud" if "Longitud" in gdf_lev_in.columns else None
-
-        geom_col = None
-        if isinstance(gdf_lev_in, gpd.GeoDataFrame):
-            if "geom" in gdf_lev_in.columns:
-                geom_col = "geom"
-            elif gdf_lev_in.geometry.name in gdf_lev_in.columns:
-                geom_col = gdf_lev_in.geometry.name
-
-        for _, row_l in gdf_lev_in.iterrows():
-            pv_norm = _normalizar_predio_viv(row_l[col_pv])
-            if not pv_norm:
-                continue
-
-            tiene_coord = False
-            if col_lat_min and col_lon_min and _coord_valida(row_l[col_lat_min], row_l[col_lon_min]):
-                tiene_coord = True
-            elif col_lat_may and col_lon_may and _coord_valida(row_l[col_lat_may], row_l[col_lon_may]):
-                tiene_coord = True
-            elif geom_col is not None:
-                g_val = row_l[geom_col]
-                if g_val is not None and not getattr(g_val, "is_empty", True):
-                    try:
-                        pt_g = g_val.representative_point()
-                        if _coord_valida(pt_g.y, pt_g.x):
-                            tiene_coord = True
-                    except Exception:
-                        tiene_coord = False
-
-            if tiene_coord:
-                validos.add(pv_norm)
-
-        return validos
 
     def _formato_badge_conteo(n):
         n_int = int(n)
         if n_int >= 1000:
             val_k = round(n_int / 1000.0, 1)
-            txt_k = f"{val_k:.1f}".rstrip("0").rstrip(".")
-            return f"{txt_k}k"
+            return f"{f'{val_k:.1f}'.rstrip('0').rstrip('.')}k"
         return f"{n_int:,}"
 
     def _extraer_fid_prop(props):
@@ -1919,10 +1806,76 @@ with tab_principal:
         except Exception:
             return s_id
 
-    def _preparar_gdf_wgs84(gdf_in, geom_col_name="geom", filtrar_coord_validas=False):
-        if gdf_in is None or getattr(gdf_in, "empty", True):
+    @st.cache_data(ttl=300, show_spinner=False)
+    def _cargar_levantamientos_cache(_eng_id_dummy=None):
+        for var_name in ("gdf_levantamientos", "levantamientos_gdf", "df_levantamientos"):
+            obj_g = globals().get(var_name)
+            if obj_g is not None and not getattr(obj_g, "empty", True):
+                return obj_g
+        if isinstance(getattr(st, "session_state", None), dict):
+            for key_s in ("gdf_levantamientos", "levantamientos_gdf", "df_levantamientos"):
+                obj_s = st.session_state.get(key_s)
+                if obj_s is not None and not getattr(obj_s, "empty", True):
+                    return obj_s
+
+        eng = _resolver_engine_pg()
+        if eng is None:
             return None
-        if not isinstance(gdf_in, gpd.GeoDataFrame):
+
+        sql_lev = (
+            'SELECT fid, "medidorId", serie, "usuarioNombre", "fechaRegistro", '
+            '"Predio_Viv", latitud, longitud, "Latitud", "Longitud", '
+            'ST_Transform(geom, 4326) AS geom '
+            'FROM "Usuarios"."levantamientos" '
+            'WHERE geom IS NOT NULL'
+        )
+        try:
+            gdf_out = gpd.read_postgis(sql_lev, eng, geom_col="geom", crs="EPSG:4326")
+            if gdf_out is not None and not gdf_out.empty:
+                return gdf_out
+        except Exception:
+            pass
+        try:
+            return gpd.read_postgis('SELECT * FROM "Usuarios"."levantamientos"', eng, geom_col="geom")
+        except Exception:
+            return None
+
+    @st.cache_data(ttl=300, show_spinner=False)
+    def _cargar_predios_lotes_cache(_eng_id_dummy=None):
+        for var_name in ("gdf_predios_lotes", "predios_mr60zlink_gdf", "gdf_lotes"):
+            obj_g = globals().get(var_name)
+            if obj_g is not None and not getattr(obj_g, "empty", True):
+                return obj_g
+        if isinstance(getattr(st, "session_state", None), dict):
+            for key_s in ("gdf_predios_lotes", "predios_mr60zlink_gdf", "gdf_lotes"):
+                obj_s = st.session_state.get(key_s)
+                if obj_s is not None and not getattr(obj_s, "empty", True):
+                    return obj_s
+
+        eng = _resolver_engine_pg()
+        if eng is None:
+            return None
+
+        # Simplificación ligera en grados (~0.5m) para acelerar drásticamente el envío al navegador
+        sql_lotes = (
+            'SELECT id, "Sector_comercial", '
+            'ST_SimplifyPreserveTopology(ST_Transform(geom, 4326), 0.000005) AS geom '
+            'FROM "Usuarios"."Predios_MR60ZLINK" '
+            'WHERE geom IS NOT NULL'
+        )
+        try:
+            gdf_out = gpd.read_postgis(sql_lotes, eng, geom_col="geom", crs="EPSG:4326")
+            if gdf_out is not None and not gdf_out.empty:
+                return gdf_out
+        except Exception:
+            pass
+        try:
+            return gpd.read_postgis('SELECT id, "Sector_comercial", geom FROM "Usuarios"."Predios_MR60ZLINK" WHERE geom IS NOT NULL', eng, geom_col="geom")
+        except Exception:
+            return None
+
+    def _preparar_gdf_wgs84_rapido(gdf_in, geom_col_name="geom"):
+        if gdf_in is None or getattr(gdf_in, "empty", True) or not isinstance(gdf_in, gpd.GeoDataFrame):
             return None
         g_tmp = gdf_in.copy()
         if geom_col_name in g_tmp.columns and g_tmp.geometry.name != geom_col_name:
@@ -1931,36 +1884,11 @@ with tab_principal:
         if g_tmp.empty:
             return None
         if g_tmp.crs is None:
-            try:
-                b0 = g_tmp.total_bounds
-                if abs(float(b0[0])) > 180 or abs(float(b0[1])) > 90:
-                    g_tmp = g_tmp.set_crs("EPSG:32613", allow_override=True).to_crs("EPSG:4326")
-                else:
-                    g_tmp = g_tmp.set_crs("EPSG:4326", allow_override=True)
-            except Exception:
-                g_tmp = g_tmp.set_crs("EPSG:4326", allow_override=True)
-        elif str(g_tmp.crs) != "EPSG:4326":
+            b0 = g_tmp.total_bounds
+            src_crs = "EPSG:32613" if (abs(float(b0[0])) > 180 or abs(float(b0[1])) > 90) else "EPSG:4326"
+            g_tmp = g_tmp.set_crs(src_crs, allow_override=True)
+        if str(g_tmp.crs) != "EPSG:4326":
             g_tmp = g_tmp.to_crs("EPSG:4326")
-
-        if filtrar_coord_validas and not g_tmp.empty:
-            mask_valid = []
-            for geom_item in g_tmp.geometry:
-                try:
-                    pt_c = geom_item.representative_point()
-                    ok_c = (
-                        np.isfinite(pt_c.x)
-                        and np.isfinite(pt_c.y)
-                        and not (float(pt_c.x) == 0.0 and float(pt_c.y) == 0.0)
-                        and -90.0 <= float(pt_c.y) <= 90.0
-                        and -180.0 <= float(pt_c.x) <= 180.0
-                    )
-                except Exception:
-                    ok_c = False
-                mask_valid.append(ok_c)
-            g_tmp = g_tmp.iloc[np.asarray(mask_valid, dtype=bool)].copy()
-
-        if g_tmp.empty:
-            return None
 
         cols_drop = [
             c for c in g_tmp.columns
@@ -1969,6 +1897,9 @@ with tab_principal:
         if cols_drop:
             g_tmp = g_tmp.drop(columns=cols_drop)
         return g_tmp
+
+    gdf_levantamientos_src = _cargar_levantamientos_cache()
+    gdf_predios_lotes_src = _cargar_predios_lotes_cache()
 
     @st.cache_data(show_spinner=False)
     def _precalcular_tres_modos(
@@ -1998,120 +1929,96 @@ with tab_principal:
             "#0ea5e9", "#d946ef", "#eab308", "#16a34a", "#2563eb",
         ]
 
-        predios_levantados_set = _obtener_predios_levantados_con_coord(_gdf_lev)
-        gdf_lev_wgs = _preparar_gdf_wgs84(
-            _gdf_lev, geom_col_name="geom", filtrar_coord_validas=True
-        )
-        gdf_lotes_wgs = _preparar_gdf_wgs84(
-            _gdf_lotes, geom_col_name="geom", filtrar_coord_validas=True
-        )
+        gdf_lev_wgs = _preparar_gdf_wgs84_rapido(_gdf_lev, geom_col_name="geom")
+        gdf_lotes_wgs = _preparar_gdf_wgs84_rapido(_gdf_lotes, geom_col_name="geom")
+
+        # Set de predios levantados vectorizado
+        predios_levantados_set = set()
+        if gdf_lev_wgs is not None and not gdf_lev_wgs.empty:
+            col_pv = next((c for c in ["Predio_Viv", "predio_viv", "PREDIO_VIV"] if c in gdf_lev_wgs.columns), None)
+            if col_pv:
+                pv_series = gdf_lev_wgs[col_pv].dropna().map(_normalizar_predio_viv)
+                predios_levantados_set = {v for v in pv_series if v}
 
         gdf_mr_prep = None
         if _gdf_mr is not None and not _gdf_mr.empty:
-            gdf_mr_prep = _gdf_mr.copy()
-            gdf_mr_prep["_fid_key"] = [
-                _extraer_fid_prop(row) or str(idx)
-                for idx, row in gdf_mr_prep.iterrows()
-            ]
-            bounds_mr = gdf_mr_prep.total_bounds
-            base_map_lon = float((bounds_mr[0] + bounds_mr[2]) / 2.0)
-            base_map_lat = float((bounds_mr[1] + bounds_mr[3]) / 2.0)
+            gdf_mr_prep = _preparar_gdf_wgs84_rapido(_gdf_mr, geom_col_name="geom")
+            if gdf_mr_prep is not None and not gdf_mr_prep.empty:
+                gdf_mr_prep["_fid_key"] = [
+                    _extraer_fid_prop(row) or str(idx)
+                    for idx, row in gdf_mr_prep.iterrows()
+                ]
+                bounds_mr = gdf_mr_prep.total_bounds
+                base_map_lon = float((bounds_mr[0] + bounds_mr[2]) / 2.0)
+                base_map_lat = float((bounds_mr[1] + bounds_mr[3]) / 2.0)
+            else:
+                base_map_lon = float(lon_c_val)
+                base_map_lat = float(lat_c_val)
         else:
             base_map_lon = float(lon_c_val)
             base_map_lat = float(lat_c_val)
 
+        # Levantamientos por polígono vía spatial join vectorizado
         lev_por_pol = {}
         if gdf_mr_prep is not None and not gdf_mr_prep.empty and gdf_lev_wgs is not None and not gdf_lev_wgs.empty:
             gdf_lev_pts = gdf_lev_wgs.copy()
-            gdf_lev_pts["geometry"] = gdf_lev_pts.geometry.representative_point()
-            joined_lev = gpd.sjoin(
-                gdf_lev_pts,
-                gdf_mr_prep[["_fid_key", "geometry"]],
-                how="inner",
-                predicate="within",
+            reps = gdf_lev_pts.geometry.representative_point()
+            gdf_lev_pts["geometry"] = reps
+            gdf_lev_pts["_rep_lat"] = reps.y.to_numpy(dtype=float)
+            gdf_lev_pts["_rep_lon"] = reps.x.to_numpy(dtype=float)
+            valid_mask = (
+                np.isfinite(gdf_lev_pts["_rep_lat"])
+                & np.isfinite(gdf_lev_pts["_rep_lon"])
+                & ~((gdf_lev_pts["_rep_lat"] == 0.0) & (gdf_lev_pts["_rep_lon"] == 0.0))
             )
-            if not joined_lev.empty:
-                for fk_l, grp_l in joined_lev.groupby("_fid_key"):
-                    lista_lev_p = []
-                    for idx_l in grp_l.index.unique():
-                        r_l = gdf_lev_wgs.loc[idx_l]
-                        pt_l = gdf_lev_pts.loc[idx_l].geometry
-                        pv_l = next(
-                            (str(r_l[c]) if pd.notna(r_l[c]) else "" for c in ["Predio_Viv", "predio_viv", "PREDIO_VIV"] if c in r_l.index),
-                            "",
-                        )
-                        ser_l = next(
-                            (str(r_l[c]) if pd.notna(r_l[c]) else "" for c in ["serie", "serieMedidor"] if c in r_l.index),
-                            "",
-                        )
-                        med_id_l = str(r_l["medidorId"]) if "medidorId" in r_l.index and pd.notna(r_l["medidorId"]) else ""
-                        usu_l = str(r_l["usuarioNombre"]) if "usuarioNombre" in r_l.index and pd.notna(r_l["usuarioNombre"]) else ""
-                        fec_l = str(r_l["fechaRegistro"]) if "fechaRegistro" in r_l.index and pd.notna(r_l["fechaRegistro"]) else ""
-                        lista_lev_p.append({
-                            "lat": float(pt_l.y),
-                            "lon": float(pt_l.x),
-                            "predio": pv_l,
-                            "serie": ser_l,
-                            "medidor_id": med_id_l,
-                            "usuario": usu_l,
-                            "fecha": fec_l,
-                        })
-                    lev_por_pol[str(fk_l)] = lista_lev_p
+            gdf_lev_pts = gdf_lev_pts.loc[valid_mask]
+            if not gdf_lev_pts.empty:
+                joined_lev = gpd.sjoin(
+                    gdf_lev_pts,
+                    gdf_mr_prep[["_fid_key", "geometry"]],
+                    how="inner",
+                    predicate="within",
+                )
+                if not joined_lev.empty:
+                    col_pv_l = next((c for c in ["Predio_Viv", "predio_viv", "PREDIO_VIV"] if c in joined_lev.columns), None)
+                    for fk_l, grp_l in joined_lev.groupby("_fid_key"):
+                        grp_u = grp_l[~grp_l.index.duplicated(keep="first")]
+                        lats_a = grp_u["_rep_lat"].to_numpy(dtype=float)
+                        lons_a = grp_u["_rep_lon"].to_numpy(dtype=float)
+                        pvs_a = grp_u[col_pv_l].fillna("").astype(str).tolist() if col_pv_l else [""] * len(grp_u)
+                        sers_a = grp_u["serie"].fillna("").astype(str).tolist() if "serie" in grp_u.columns else [""] * len(grp_u)
+                        meds_a = grp_u["medidorId"].fillna("").astype(str).tolist() if "medidorId" in grp_u.columns else [""] * len(grp_u)
+                        usus_a = grp_u["usuarioNombre"].fillna("").astype(str).tolist() if "usuarioNombre" in grp_u.columns else [""] * len(grp_u)
+                        fecs_a = grp_u["fechaRegistro"].fillna("").astype(str).tolist() if "fechaRegistro" in grp_u.columns else [""] * len(grp_u)
+                        lev_por_pol[str(fk_l)] = [
+                            {
+                                "lat": float(la),
+                                "lon": float(lo),
+                                "predio": pv,
+                                "serie": se,
+                                "medidor_id": me,
+                                "usuario": us,
+                                "fecha": fe,
+                            }
+                            for la, lo, pv, se, me, us, fe in zip(lats_a, lons_a, pvs_a, sers_a, meds_a, usus_a, fecs_a)
+                        ]
 
+        # Lotes por polígono usando spatial join vectorizado (mucho más rápido que iterrows + buffer)
         lotes_geojson_por_pol = {}
         if gdf_mr_prep is not None and not gdf_mr_prep.empty and gdf_lotes_wgs is not None and not gdf_lotes_wgs.empty:
-            col_sec_lote = next(
-                (c for c in ["Sector_comercial", "sector_comercial", "SECTOR_COMERCIAL"] if c in gdf_lotes_wgs.columns),
-                None,
+            lotes_clean = gdf_lotes_wgs[[gdf_lotes_wgs.geometry.name]].copy()
+            joined_lotes = gpd.sjoin(
+                lotes_clean,
+                gdf_mr_prep[["_fid_key", "geometry"]],
+                how="inner",
+                predicate="intersects",
             )
-            col_sec_pol = next(
-                (c for c in ["Sector_comercial", "sector_comercial", "SECTOR_COMERCIAL"] if c in gdf_mr_prep.columns),
-                None,
-            )
-
-            lotes_por_sector_norm = {}
-            if col_sec_lote:
-                for idx_lt, row_lt in gdf_lotes_wgs.iterrows():
-                    sec_lt_norm = _normalizar_sector_comercial(row_lt[col_sec_lote])
-                    if sec_lt_norm:
-                        lotes_por_sector_norm.setdefault(sec_lt_norm, []).append(idx_lt)
-
-            for _, row_pol_m in gdf_mr_prep.iterrows():
-                fk_m = str(row_pol_m["_fid_key"])
-                geom_pol_m = row_pol_m.geometry
-                if geom_pol_m is None or geom_pol_m.is_empty:
-                    continue
-
-                sec_pol_norm = (
-                    _normalizar_sector_comercial(row_pol_m[col_sec_pol])
-                    if col_sec_pol and pd.notna(row_pol_m[col_sec_pol])
-                    else ""
-                )
-                indices_candidatos = lotes_por_sector_norm.get(sec_pol_norm, []) if sec_pol_norm else []
-                if not indices_candidatos:
-                    continue
-
-                sub_lotes_sec = gdf_lotes_wgs.loc[indices_candidatos]
-                try:
-                    pol_prep_geom = geom_pol_m if geom_pol_m.is_valid else geom_pol_m.buffer(0)
-                    mask_dentro = []
-                    for g_lt in sub_lotes_sec.geometry:
-                        if g_lt is None or g_lt.is_empty:
-                            mask_dentro.append(False)
-                            continue
-                        g_lt_v = g_lt if g_lt.is_valid else g_lt.buffer(0)
-                        try:
-                            pt_lt = g_lt_v.representative_point()
-                            dentro_ok = bool(pol_prep_geom.covers(pt_lt) or pol_prep_geom.intersects(g_lt_v))
-                        except Exception:
-                            dentro_ok = False
-                        mask_dentro.append(dentro_ok)
-
-                    sub_lotes_final = sub_lotes_sec.iloc[np.asarray(mask_dentro, dtype=bool)]
+            if not joined_lotes.empty:
+                for fk_m, grp_lt in joined_lotes.groupby("_fid_key"):
+                    idx_lotes = grp_lt.index.unique()
+                    sub_lotes_final = lotes_clean.loc[idx_lotes]
                     if not sub_lotes_final.empty:
-                        lotes_geojson_por_pol[fk_m] = sub_lotes_final[[gdf_lotes_wgs.geometry.name]].to_json()
-                except Exception:
-                    pass
+                        lotes_geojson_por_pol[str(fk_m)] = sub_lotes_final.to_json()
 
         col_geojson_str = (
             _gdf_col.to_json()
@@ -2209,15 +2116,11 @@ with tab_principal:
 
             if gdf_mr_prep is not None and not gdf_mr_prep.empty:
                 if not df_coords.empty:
+                    lats_c = pd.to_numeric(df_coords["latitud"], errors="coerce").to_numpy(dtype=float)
+                    lons_c = pd.to_numeric(df_coords["longitud"], errors="coerce").to_numpy(dtype=float)
                     gdf_pts = gpd.GeoDataFrame(
                         df_coords,
-                        geometry=[
-                            Point(float(lon_v), float(lat_v))
-                            for lat_v, lon_v in zip(
-                                df_coords["latitud"].to_numpy(),
-                                df_coords["longitud"].to_numpy(),
-                            )
-                        ],
+                        geometry=gpd.points_from_xy(lons_c, lats_c),
                         crs="EPSG:4326",
                     )
                     joined = gpd.sjoin(
@@ -2228,141 +2131,83 @@ with tab_principal:
                     )
                     if not joined.empty:
                         fecha_s = (
-                            pd.to_datetime(df_coords["fechaInstalacion"], errors="coerce")
-                            .dt.strftime("%d/%m/%Y")
-                            .fillna("")
-                            if "fechaInstalacion" in df_coords.columns
-                            else pd.Series("", index=df_coords.index)
+                            pd.to_datetime(joined["fechaInstalacion"], errors="coerce").dt.strftime("%d/%m/%Y").fillna("")
+                            if "fechaInstalacion" in joined.columns
+                            else pd.Series("", index=joined.index)
                         )
-                        nom_s = (
-                            df_coords["nombreCliente"].fillna("").astype(str)
-                            if "nombreCliente" in df_coords.columns
-                            else pd.Series("", index=df_coords.index)
-                        )
-                        col_pred_inst = next(
-                            (c for c in ["predio_viv", "Predio_Viv", "PREDIO_VIV"] if c in df_coords.columns),
-                            None,
-                        )
-                        pred_s = (
-                            df_coords[col_pred_inst].fillna("").astype(str)
-                            if col_pred_inst
-                            else pd.Series("", index=df_coords.index)
-                        )
-                        dom_s = (
-                            df_coords["domicilio"].fillna("").astype(str)
-                            if "domicilio" in df_coords.columns
-                            else pd.Series("", index=df_coords.index)
-                        )
-                        col_s = (
-                            df_coords["colonia"].fillna("").astype(str)
-                            if "colonia" in df_coords.columns
-                            else pd.Series("", index=df_coords.index)
-                        )
-                        niv_s = (
-                            df_coords["nivel"].fillna("").astype(str)
-                            if "nivel" in df_coords.columns
-                            else pd.Series("", index=df_coords.index)
-                        )
-                        col_ser = next(
-                            (c for c in ["serieMedidor", "serie"] if c in df_coords.columns), None
-                        )
-                        ser_s = (
-                            df_coords[col_ser].fillna("").astype(str)
-                            if col_ser
-                            else pd.Series("", index=df_coords.index)
-                        )
-                        lug_s = (
-                            df_coords["tipo_instalacion_nombre"].fillna("").astype(str)
-                            if "tipo_instalacion_nombre" in df_coords.columns
-                            else pd.Series("", index=df_coords.index)
-                        )
-                        ext_s = (
-                            df_coords["usuarioExterno"].fillna(False).astype(bool)
-                            if "usuarioExterno" in df_coords.columns
-                            else pd.Series(False, index=df_coords.index)
-                        )
+                        nom_s = joined["nombreCliente"].fillna("").astype(str) if "nombreCliente" in joined.columns else pd.Series("", index=joined.index)
+                        col_pred_inst = next((c for c in ["predio_viv", "Predio_Viv", "PREDIO_VIV"] if c in joined.columns), None)
+                        pred_s = joined[col_pred_inst].fillna("").astype(str) if col_pred_inst else pd.Series("", index=joined.index)
+                        dom_s = joined["domicilio"].fillna("").astype(str) if "domicilio" in joined.columns else pd.Series("", index=joined.index)
+                        col_s = joined["colonia"].fillna("").astype(str) if "colonia" in joined.columns else pd.Series("", index=joined.index)
+                        niv_s = joined["nivel"].fillna("").astype(str) if "nivel" in joined.columns else pd.Series("", index=joined.index)
+                        col_ser = next((c for c in ["serieMedidor", "serie"] if c in joined.columns), None)
+                        ser_s = joined[col_ser].fillna("").astype(str) if col_ser else pd.Series("", index=joined.index)
+                        lug_s = joined["tipo_instalacion_nombre"].fillna("").astype(str) if "tipo_instalacion_nombre" in joined.columns else pd.Series("", index=joined.index)
+                        ext_s = joined["usuarioExterno"].fillna(False).astype(bool) if "usuarioExterno" in joined.columns else pd.Series(False, index=joined.index)
+
+                        color_miaa_hex = "#d400ff" if es_oscuro_flag else "#9333ea"
 
                         for fk, grp in joined.groupby("_fid_key"):
-                            lista_pts = []
-                            for idx_pt in grp.index.unique():
-                                row_pt = df_coords.loc[idx_pt]
-                                es_ext_v = bool(ext_s.loc[idx_pt])
-                                pred_raw_v = str(pred_s.loc[idx_pt])
-                                pred_norm_v = _normalizar_predio_viv(pred_raw_v)
-                                coord_ok_pt = _coord_valida(row_pt["latitud"], row_pt["longitud"])
-                                esta_levantado_v = (
-                                    coord_ok_pt
-                                    and pred_norm_v != ""
-                                    and pred_norm_v in predios_levantados_set
-                                )
-                                if not esta_levantado_v:
-                                    color_pt = "#ef4444"
-                                    estado_lev_txt = "NO LEVANTADO"
-                                else:
-                                    color_pt = "#f59e0b" if es_ext_v else ("#d400ff" if es_oscuro_flag else "#9333ea")
-                                    estado_lev_txt = "Levantado"
+                            grp_u = grp[~grp.index.duplicated(keep="first")]
+                            idx_u = grp_u.index
+                            lats_u = pd.to_numeric(grp_u["latitud"], errors="coerce").to_numpy(dtype=float)
+                            lons_u = pd.to_numeric(grp_u["longitud"], errors="coerce").to_numpy(dtype=float)
+                            exts_u = ext_s.loc[idx_u].to_numpy(dtype=bool)
+                            preds_u = pred_s.loc[idx_u].tolist()
+                            noms_u = nom_s.loc[idx_u].tolist()
+                            doms_u = dom_s.loc[idx_u].tolist()
+                            cols_u = col_s.loc[idx_u].tolist()
+                            nivs_u = niv_s.loc[idx_u].tolist()
+                            sers_u = ser_s.loc[idx_u].tolist()
+                            fecs_u = fecha_s.loc[idx_u].tolist()
+                            lugs_u = lug_s.loc[idx_u].tolist()
 
+                            lista_pts = []
+                            for la_v, lo_v, es_ex, pv_r, no_v, do_v, co_v, ni_v, se_v, fe_v, lu_v in zip(
+                                lats_u, lons_u, exts_u, preds_u, noms_u, doms_u, cols_u, nivs_u, sers_u, fecs_u, lugs_u
+                            ):
+                                pv_n = _normalizar_predio_viv(pv_r)
+                                lev_ok = bool(pv_n and pv_n in predios_levantados_set and _coord_valida(la_v, lo_v))
                                 lista_pts.append({
-                                    "lat": float(row_pt["latitud"]),
-                                    "lon": float(row_pt["longitud"]),
-                                    "ext": es_ext_v,
-                                    "levantado": esta_levantado_v,
-                                    "estado_lev": estado_lev_txt,
-                                    "color": color_pt,
-                                    "nombre": str(nom_s.loc[idx_pt]),
-                                    "predio": pred_raw_v,
-                                    "dom": str(dom_s.loc[idx_pt]),
-                                    "col": str(col_s.loc[idx_pt]),
-                                    "niv": str(niv_s.loc[idx_pt]),
-                                    "ser": str(ser_s.loc[idx_pt]),
-                                    "fec": str(fecha_s.loc[idx_pt]),
-                                    "lug": str(lug_s.loc[idx_pt]),
+                                    "lat": float(la_v),
+                                    "lon": float(lo_v),
+                                    "ext": bool(es_ex),
+                                    "levantado": lev_ok,
+                                    "estado_lev": "Levantado" if lev_ok else "NO LEVANTADO",
+                                    "color": ("#f59e0b" if es_ex else color_miaa_hex) if lev_ok else "#ef4444",
+                                    "nombre": no_v,
+                                    "predio": pv_r,
+                                    "dom": do_v,
+                                    "col": co_v,
+                                    "niv": ni_v,
+                                    "ser": se_v,
+                                    "fec": fe_v,
+                                    "lug": lu_v,
                                 })
                             pts_por_pol[str(fk)] = lista_pts
 
                 gdf_mr_c = gdf_mr_prep.copy()
-                meta_por_fid = {}
-                inst_por_fid = {}
-                sector_por_fid = {}
+                sector_lista, inst_lista, db_lista, porc_lista, color_porc_lista = [], [], [], [], []
+                reps_mr = gdf_mr_c.geometry.representative_point()
 
                 for _, r_p in gdf_mr_c.iterrows():
                     fk_p = str(r_p["_fid_key"])
                     cant_p = int(len(pts_por_pol.get(fk_p, [])))
-                    inst_por_fid[fk_p] = max(inst_por_fid.get(fk_p, 0), cant_p)
-
                     val_med = r_p["Medidores"] if "Medidores" in r_p.index else 0
                     try:
-                        num_med = int(round(float(val_med))) if pd.notna(val_med) else 0
+                        meta_p = int(round(float(val_med))) if pd.notna(val_med) else 0
                     except Exception:
-                        num_med = 0
-                    meta_por_fid[fk_p] = max(meta_por_fid.get(fk_p, 0), num_med)
-
+                        meta_p = 0
                     sec_raw = r_p["Sector_comercial"] if "Sector_comercial" in r_p.index else None
-                    sector_por_fid[fk_p] = (
-                        _limpiar_sector(sec_raw)
-                        if pd.notna(sec_raw) and str(sec_raw).strip()
-                        else "N/D"
-                    )
-
-                sector_lista, inst_lista, db_lista, porc_lista, color_porc_lista = [], [], [], [], []
-                for _, r_p in gdf_mr_c.iterrows():
-                    fk_p = str(r_p["_fid_key"])
-                    cant_p = int(len(pts_por_pol.get(fk_p, [])))
-                    meta_p = int(meta_por_fid.get(fk_p, 0))
-                    sec_p = sector_por_fid.get(fk_p, "N/D")
+                    sec_p = _limpiar_sector(sec_raw) if pd.notna(sec_raw) and str(sec_raw).strip() else "N/D"
                     pct_p = round((cant_p / meta_p) * 100.0, 1) if meta_p > 0 else 0.0
 
                     sector_lista.append(sec_p)
                     inst_lista.append(cant_p)
                     db_lista.append(meta_p)
                     porc_lista.append(pct_p)
-
-                    if pct_p >= 70.0:
-                        color_porc_lista.append("#22a05b")
-                    elif pct_p >= 35.0:
-                        color_porc_lista.append("#d69e2e")
-                    else:
-                        color_porc_lista.append("#e5534b")
+                    color_porc_lista.append("#22a05b" if pct_p >= 70.0 else ("#d69e2e" if pct_p >= 35.0 else "#e5534b"))
 
                 gdf_mr_c["_sector_txt"] = sector_lista
                 gdf_mr_c["_med_instalados"] = inst_lista
@@ -2371,7 +2216,7 @@ with tab_principal:
                 gdf_mr_c["_color_porc"] = color_porc_lista
                 gdf_geojson_str = gdf_mr_c.drop(columns=["_fid_key", "geom"], errors="ignore").to_json()
 
-                for i_p, (_, r_p) in enumerate(gdf_mr_c.iterrows()):
+                for i_p, ((_, r_p), pt_rep) in enumerate(zip(gdf_mr_c.iterrows(), reps_mr)):
                     geom_p = r_p.geometry
                     if geom_p is None or geom_p.is_empty:
                         continue
@@ -2382,7 +2227,6 @@ with tab_principal:
                     cant_p = len(pts_p)
                     if cant_p <= 0 and len(lev_p) <= 0 and not lotes_gj_p:
                         continue
-                    pt_rep = geom_p.representative_point()
                     pol_js.append({
                         "fid": fk_p,
                         "lat": float(pt_rep.y),
@@ -2551,7 +2395,8 @@ with tab_principal:
                     </button>
                 </div>
                 <script>
-                    const map = L.map('map', {{ preferCanvas: true }}).setView([{m_lat_v}, {m_lon_v}], 12);
+                    const canvasRenderer = L.canvas({{ padding: 0.5 }});
+                    const map = L.map('map', {{ renderer: canvasRenderer, preferCanvas: true }}).setView([{m_lat_v}, {m_lon_v}], 12);
 
                     const baseOsm = L.tileLayer('{tile_osm}', {{ maxZoom: 19 }});
                     const baseDark = L.tileLayer('{tile_dark}', {{ subdomains: 'abcd', maxZoom: 20 }});
@@ -2653,14 +2498,26 @@ with tab_principal:
                     const ptsExtLayerMap = {{}};
                     const ptsMiaaLayerMap = {{}};
                     const ptsLevLayerMap = {{}};
-                    const lotesLayerMap = {{}};
+                    const lotesGeojsonMap = {{}};
                     const badgeElMap = {{}};
                     let activoFid = null;
 
                     const fgPolMr = L.layerGroup().addTo(map);
                     const fgPorcInst = L.layerGroup();
                     const fgColonias = L.layerGroup();
-                    const fgLotesActivo = L.layerGroup().addTo(map);
+                    const fgLotesActivo = L.geoJSON(null, {{
+                        renderer: canvasRenderer,
+                        interactive: false,
+                        style: function() {{
+                            return {{
+                                color: '#000000',
+                                weight: 1.1,
+                                opacity: 0.9,
+                                fillColor: '#000000',
+                                fillOpacity: 0.03
+                            }};
+                        }}
+                    }}).addTo(map);
                     const fgBadges = L.layerGroup().addTo(map);
                     const fgExtActivo = L.layerGroup().addTo(map);
                     const fgMiaaActivo = L.layerGroup().addTo(map);
@@ -2668,6 +2525,8 @@ with tab_principal:
 
                     if (colGeojson) {{
                         L.geoJSON(colGeojson, {{
+                            renderer: canvasRenderer,
+                            interactive: false,
                             style: {{ color: '{azul_texto_val}', weight: 1.1, fillOpacity: 0.05 }}
                         }}).addTo(fgColonias);
                     }}
@@ -2752,6 +2611,7 @@ with tab_principal:
 
                     if (polGeojson) {{
                         L.geoJSON(polGeojson, {{
+                            renderer: canvasRenderer,
                             style: function(feat) {{
                                 const idx = (feat.id !== undefined) ? Number(feat.id) : 0;
                                 const colores = ["#22c55e", "#3b82f6", "#f59e0b", "#ec4899", "#8b5cf6", "#06b6d4", "#ef4444", "#84cc16", "#f97316", "#14b8a6"];
@@ -2784,6 +2644,7 @@ with tab_principal:
                         }}).addTo(fgPolMr);
 
                         L.geoJSON(polGeojson, {{
+                            renderer: canvasRenderer,
                             style: function(feat) {{
                                 const p = feat.properties || {{}};
                                 return {{
@@ -2809,28 +2670,13 @@ with tab_principal:
                         const grpExt = L.layerGroup();
                         const grpMiaa = L.layerGroup();
                         const grpLev = L.layerGroup();
-                        const grpLotes = L.layerGroup();
 
                         if (!polCenterMap[p.fid] && p.lat !== undefined && p.lon !== undefined) {{
                             polCenterMap[p.fid] = L.latLng(p.lat, p.lon);
                         }}
 
                         if (p.lotes_geojson) {{
-                            try {{
-                                const parsedLotes = JSON.parse(p.lotes_geojson);
-                                L.geoJSON(parsedLotes, {{
-                                    interactive: false,
-                                    style: function() {{
-                                        return {{
-                                            color: '#000000',
-                                            weight: 1.1,
-                                            opacity: 0.9,
-                                            fillColor: '#000000',
-                                            fillOpacity: 0.03
-                                        }};
-                                    }}
-                                }}).addTo(grpLotes);
-                            }} catch (e) {{}}
+                            lotesGeojsonMap[p.fid] = p.lotes_geojson;
                         }}
 
                         (p.puntos || []).forEach(function(pt) {{
@@ -2849,6 +2695,7 @@ with tab_principal:
                                 `<b>Lugar de Instalación:</b> ${{pt.lug}}` +
                                 `</div>`;
                             const cm = L.circleMarker([pt.lat, pt.lon], {{
+                                renderer: canvasRenderer,
                                 radius: pt.levantado ? 3.5 : 4.5,
                                 color: pt.color,
                                 fillColor: pt.color,
@@ -2875,6 +2722,7 @@ with tab_principal:
                                 filaPopup('Fecha', fecV) +
                                 `</div>`;
                             const cmLev = L.circleMarker([lv.lat, lv.lon], {{
+                                renderer: canvasRenderer,
                                 radius: 4,
                                 color: '#059669',
                                 fillColor: '#10b981',
@@ -2887,7 +2735,6 @@ with tab_principal:
                         ptsExtLayerMap[p.fid] = grpExt;
                         ptsMiaaLayerMap[p.fid] = grpMiaa;
                         ptsLevLayerMap[p.fid] = grpLev;
-                        lotesLayerMap[p.fid] = grpLotes;
 
                         const icon = L.divIcon({{
                             className: '',
@@ -2916,8 +2763,11 @@ with tab_principal:
                         fgLevActivo.clearLayers();
                         fgLotesActivo.clearLayers();
                         if (!fid) return;
-                        if (lotesLayerMap[fid]) {{
-                            lotesLayerMap[fid].eachLayer(function(l) {{ fgLotesActivo.addLayer(l); }});
+
+                        if (lotesGeojsonMap[fid]) {{
+                            try {{
+                                fgLotesActivo.addData(JSON.parse(lotesGeojsonMap[fid]));
+                            }} catch (e) {{}}
                         }}
                         if (ptsExtLayerMap[fid]) {{
                             ptsExtLayerMap[fid].eachLayer(function(l) {{ fgExtActivo.addLayer(l); }});
