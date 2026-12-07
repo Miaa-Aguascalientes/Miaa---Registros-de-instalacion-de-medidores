@@ -1787,38 +1787,50 @@ else:
 # ------------------------------------------------------------------------------
 with tab_principal:
     import os as _os_lt
+    import re as _re_lt
     import json as _json
     from sqlalchemy import create_engine as _create_engine_lt, text as _text_lt
     from streamlit.components.v1 import html as _components_html
 
     def _resolver_engine_pg_lotes():
-        for var_name in ("engine_pg", "pg_engine", "ENGINE_PG", "engine_postgres", "db_engine"):
-            obj = globals().get(var_name)
-            if obj is not None and hasattr(obj, "connect"):
-                return obj
-        for fn_name in (
-            "get_pg_engine",
-            "obtener_engine_pg",
-            "get_engine_pg",
-            "crear_engine_pg",
-            "obtener_conexion_pg",
-        ):
-            fn = globals().get(fn_name)
-            if callable(fn):
-                try:
-                    res = fn()
-                    if hasattr(res, "connect"):
-                        return res
-                except Exception:
-                    pass
+        for store in (globals(), dict(st.session_state)):
+            for var_name in (
+                "engine_pg", "pg_engine", "ENGINE_PG", "engine_postgres",
+                "db_engine", "engine_qgis", "pg_conn_engine", "con_pg", "engine",
+            ):
+                obj = store.get(var_name)
+                if obj is not None and hasattr(obj, "connect"):
+                    return obj
+            for fn_name in (
+                "get_pg_engine", "obtener_engine_pg", "get_engine_pg",
+                "crear_engine_pg", "obtener_conexion_pg", "conectar_pg",
+                "get_engine_qgis", "get_db_engine",
+            ):
+                fn = store.get(fn_name)
+                if callable(fn):
+                    try:
+                        res = fn()
+                        if hasattr(res, "connect"):
+                            return res
+                    except Exception:
+                        pass
+
         try:
-            pg_cfg = st.secrets.get("postgres") or st.secrets.get("postgresql") or st.secrets.get("pg")
-            if pg_cfg:
-                url = pg_cfg.get("url") or (
-                    f"postgresql+psycopg2://{pg_cfg['user']}:{pg_cfg['password']}@"
-                    f"{pg_cfg['host']}:{pg_cfg.get('port', 5432)}/{pg_cfg['dbname']}"
-                )
-                return _create_engine_lt(url, pool_pre_ping=True)
+            for sec_key in ("postgres", "postgresql", "pg", "qgis", "supabase", "db"):
+                pg_cfg = st.secrets.get(sec_key)
+                if pg_cfg:
+                    if "url" in pg_cfg and pg_cfg["url"]:
+                        return _create_engine_lt(pg_cfg["url"], pool_pre_ping=True)
+                    host = pg_cfg.get("host") or "ti.miaa.mx"
+                    port = pg_cfg.get("port") or 5432
+                    dbname = pg_cfg.get("dbname") or pg_cfg.get("database") or "qgis"
+                    user = pg_cfg.get("user") or pg_cfg.get("username")
+                    password = pg_cfg.get("password") or ""
+                    if user:
+                        return _create_engine_lt(
+                            f"postgresql+psycopg2://{user}:{password}@{host}:{port}/{dbname}",
+                            pool_pre_ping=True,
+                        )
         except Exception:
             pass
 
@@ -1831,7 +1843,7 @@ with tab_principal:
     def cargar_lotes_pg():
         eng = _resolver_engine_pg_lotes()
         if eng is None:
-            return gpd.GeoDataFrame()
+            return gpd.GeoDataFrame(), "No se encontró engine de PostgreSQL para Predios_MR60ZLINK."
 
         queries_candidatas = [
             'SELECT * FROM "Usuarios"."Predios_MR60ZLINK"',
@@ -1841,6 +1853,7 @@ with tab_principal:
             'SELECT * FROM "Predios_MR60ZLINK"',
         ]
 
+        ultimo_err = ""
         for q_sql in queries_candidatas:
             try:
                 with eng.connect() as conn:
@@ -1870,7 +1883,7 @@ with tab_principal:
                                 for v in gdf_out["geometry"]
                             ]
                             gdf_out = gpd.GeoDataFrame(gdf_out, geometry="geometry")
-                    return gdf_out
+                    return gdf_out, ""
 
                 c_lat = next((c for c in ["latitud", "Latitud", "LATITUD", "lat", "y", "Y"] if c in df_raw.columns), None)
                 c_lon = next((c for c in ["longitud", "Longitud", "LONGITUD", "lon", "lng", "x", "X"] if c in df_raw.columns), None)
@@ -1881,16 +1894,19 @@ with tab_principal:
                         df_raw,
                         geometry=gpd.points_from_xy(lo, la),
                         crs="EPSG:4326",
-                    )
+                    ), ""
 
-                return gpd.GeoDataFrame(df_raw)
-            except Exception:
+                return gpd.GeoDataFrame(df_raw), ""
+            except Exception as exc:
+                ultimo_err = str(exc)
                 continue
 
-        return gpd.GeoDataFrame()
+        return gpd.GeoDataFrame(), ultimo_err or "Predios_MR60ZLINK sin filas o sin permisos."
 
     gdf_levantamientos_src = cargar_levantamientos_pg()
-    gdf_lotes_src = cargar_lotes_pg()
+    gdf_lotes_src, err_lotes_msg = cargar_lotes_pg()
+    if err_lotes_msg and (gdf_lotes_src is None or gdf_lotes_src.empty):
+        st.caption(f"⚠️ Capa Lotes (Predios_MR60ZLINK): {err_lotes_msg}")
 
     def _normalizar_predio_viv(val):
         if val is None or (isinstance(val, float) and pd.isna(val)):
@@ -2012,9 +2028,11 @@ with tab_principal:
         if s in ("", "NONE", "NAN", "NULL", "N/D"):
             return ""
         try:
-            return _limpiar_sector(s).strip().upper()
+            if "_limpiar_sector" in globals() and callable(globals()["_limpiar_sector"]):
+                s = str(globals()["_limpiar_sector"](s)).strip().upper()
         except Exception:
-            return s
+            pass
+        return _re_lt.sub(r"\s+", " ", s)
 
     @st.cache_data(show_spinner=False)
     def _preparar_gdf_wgs84(firma_g, _gdf_in, geom_col_name="geom", filtrar_coord_validas=False):
@@ -2028,6 +2046,16 @@ with tab_principal:
         g_tmp = g_tmp[g_tmp.geometry.notna() & (~g_tmp.geometry.is_empty)].copy()
         if g_tmp.empty:
             return None
+
+        try:
+            g_tmp["geometry"] = g_tmp.geometry.buffer(0)
+            g_tmp = g_tmp[g_tmp.geometry.notna() & (~g_tmp.geometry.is_empty)].copy()
+        except Exception:
+            pass
+
+        if g_tmp.empty:
+            return None
+
         if g_tmp.crs is None:
             try:
                 b0 = g_tmp.total_bounds
@@ -2243,22 +2271,26 @@ with tab_principal:
                     lotes_por_pol[fk_p] = [_item_lote(i_pos) for i_pos in pos_by_sec[sec_p_norm]]
 
             if len(lotes_por_pol) < len(gdf_mr_prep):
-                joined_lotes = gpd.sjoin(
-                    gdf_lotes_rep,
-                    gdf_mr_prep[["_fid_key", "geometry"]],
-                    how="inner",
-                    predicate="within",
-                )
-                if not joined_lotes.empty:
-                    for fk_lt, grp_lt in joined_lotes.groupby("_fid_key"):
-                        fk_s = str(fk_lt)
-                        if fk_s not in lotes_por_pol or not lotes_por_pol[fk_s]:
-                            pos_list = [
-                                int(gdf_lotes_rep.index.get_loc(idx_val))
-                                for idx_val in grp_lt.index.unique()
-                                if idx_val in gdf_lotes_rep.index
-                            ]
-                            lotes_por_pol[fk_s] = [_item_lote(p_i) for p_i in pos_list]
+                try:
+                    joined_lotes = gpd.sjoin(
+                        gdf_lotes_rep,
+                        gdf_mr_prep[["_fid_key", "geometry"]],
+                        how="inner",
+                        predicate="intersects",
+                    )
+                    if not joined_lotes.empty:
+                        pos_lookup = {idx_val: pos_k for pos_k, idx_val in enumerate(gdf_lotes_rep.index)}
+                        for fk_lt, grp_lt in joined_lotes.groupby("_fid_key"):
+                            fk_s = str(fk_lt)
+                            if fk_s not in lotes_por_pol or not lotes_por_pol[fk_s]:
+                                pos_list = [
+                                    pos_lookup[idx_val]
+                                    for idx_val in grp_lt.index.unique()
+                                    if idx_val in pos_lookup
+                                ]
+                                lotes_por_pol[fk_s] = [_item_lote(p_i) for p_i in pos_list]
+                except Exception:
+                    pass
 
         col_geojson_str = (
             _gdf_col.to_json()
@@ -3025,11 +3057,11 @@ with tab_principal:
                             `</div>`;
                         const cmLt = L.circleMarker([lt.lat, lt.lon], {{
                             renderer: canvasRenderer,
-                            radius: 4,
-                            color: '#0284c7',
-                            fillColor: '#38bdf8',
-                            fillOpacity: 0.92,
-                            weight: 1.4
+                            radius: 5,
+                            color: '#0369a1',
+                            fillColor: '#00e5ff',
+                            fillOpacity: 0.96,
+                            weight: 1.6
                         }}).bindPopup(popLt, {{ maxWidth: 290 }});
                         cmLt.addTo(grpLotes);
                     }});
