@@ -2129,8 +2129,9 @@ with tab_principal:
         ]
 
         predios_levantados_set = _obtener_predios_levantados_con_coord(firma_lev, _gdf_lev)
+        geom_col_lev = "geom" if (_gdf_lev is not None and "geom" in _gdf_lev.columns) else "geometry"
         gdf_lev_wgs = _preparar_gdf_wgs84(
-            firma_lev, _gdf_lev, geom_col_name="geom", filtrar_coord_validas=True
+            firma_lev, _gdf_lev, geom_col_name=geom_col_lev, filtrar_coord_validas=True
         )
         gdf_lotes_wgs = _preparar_gdf_wgs84(
             firma_lotes, _gdf_lotes, geom_col_name="geometry", filtrar_coord_validas=True
@@ -2151,79 +2152,85 @@ with tab_principal:
             base_map_lat = float(lat_c_val)
 
         lev_por_pol = {}
-        if gdf_mr_prep is not None and not gdf_mr_prep.empty and gdf_lev_wgs is not None and not gdf_lev_wgs.empty:
+        todos_lev_js = []
+        if gdf_lev_wgs is not None and not gdf_lev_wgs.empty:
             gdf_lev_pts = gdf_lev_wgs.copy()
             gdf_lev_pts["geometry"] = gdf_lev_pts.geometry.representative_point()
-            joined_lev = gpd.sjoin(
-                gdf_lev_pts,
-                gdf_mr_prep[["_fid_key", "geometry"]],
-                how="inner",
-                predicate="within",
-            )
-            if not joined_lev.empty:
-                c_pv_l = next((c for c in ["Predio_Viv", "predio_viv", "PREDIO_VIV"] if c in gdf_lev_wgs.columns), None)
-                c_sr_l = next((c for c in ["serie", "serieMedidor"] if c in gdf_lev_wgs.columns), None)
-                for fk_l, grp_l in joined_lev.groupby("_fid_key"):
-                    idx_u = grp_l.index.unique()
-                    sub_l = gdf_lev_wgs.loc[idx_u]
-                    pts_l = gdf_lev_pts.loc[idx_u].geometry
-                    lats_l = pts_l.y.to_numpy(dtype=np.float64)
-                    lons_l = pts_l.x.to_numpy(dtype=np.float64)
-                    pv_arr = sub_l[c_pv_l].fillna("").astype(str).to_numpy() if c_pv_l else np.full(len(idx_u), "")
-                    sr_arr = sub_l[c_sr_l].fillna("").astype(str).to_numpy() if c_sr_l else np.full(len(idx_u), "")
-                    mid_arr = sub_l["medidorId"].fillna("").astype(str).to_numpy() if "medidorId" in sub_l.columns else np.full(len(idx_u), "")
-                    usu_arr = sub_l["usuarioNombre"].fillna("").astype(str).to_numpy() if "usuarioNombre" in sub_l.columns else np.full(len(idx_u), "")
-                    fec_arr = sub_l["fechaRegistro"].fillna("").astype(str).to_numpy() if "fechaRegistro" in sub_l.columns else np.full(len(idx_u), "")
+            pts_all_l = gdf_lev_pts.geometry
+            lats_all_l = pts_all_l.y.to_numpy(dtype=np.float64)
+            lons_all_l = pts_all_l.x.to_numpy(dtype=np.float64)
+            c_pv_l = next((c for c in ["Predio_Viv", "predio_viv", "PREDIO_VIV"] if c in gdf_lev_wgs.columns), None)
+            c_sr_l = next((c for c in ["serie", "serieMedidor"] if c in gdf_lev_wgs.columns), None)
+            n_lv_all = len(gdf_lev_wgs)
+            pv_all_arr = gdf_lev_wgs[c_pv_l].fillna("").astype(str).to_numpy() if c_pv_l else np.full(n_lv_all, "")
+            sr_all_arr = gdf_lev_wgs[c_sr_l].fillna("").astype(str).to_numpy() if c_sr_l else np.full(n_lv_all, "")
+            mid_all_arr = gdf_lev_wgs["medidorId"].fillna("").astype(str).to_numpy() if "medidorId" in gdf_lev_wgs.columns else np.full(n_lv_all, "")
+            usu_all_arr = gdf_lev_wgs["usuarioNombre"].fillna("").astype(str).to_numpy() if "usuarioNombre" in gdf_lev_wgs.columns else np.full(n_lv_all, "")
+            fec_all_arr = gdf_lev_wgs["fechaRegistro"].fillna("").astype(str).to_numpy() if "fechaRegistro" in gdf_lev_wgs.columns else np.full(n_lv_all, "")
 
-                    lev_por_pol[str(fk_l)] = [
-                        {
-                            "lat": float(lats_l[k]),
-                            "lon": float(lons_l[k]),
-                            "predio": str(pv_arr[k]),
-                            "serie": str(sr_arr[k]),
-                            "medidor_id": str(mid_arr[k]),
-                            "usuario": str(usu_arr[k]),
-                            "fecha": str(fec_arr[k]),
-                        }
-                        for k in range(len(idx_u))
-                    ]
+            for k_all in range(n_lv_all):
+                todos_lev_js.append({
+                    "lat": float(lats_all_l[k_all]),
+                    "lon": float(lons_all_l[k_all]),
+                    "predio": str(pv_all_arr[k_all]),
+                    "serie": str(sr_all_arr[k_all]),
+                    "medidor_id": str(mid_all_arr[k_all]),
+                    "usuario": str(usu_all_arr[k_all]),
+                    "fecha": str(fec_all_arr[k_all]),
+                })
+
+            if gdf_mr_prep is not None and not gdf_mr_prep.empty:
+                joined_lev = gpd.sjoin(
+                    gdf_lev_pts,
+                    gdf_mr_prep[["_fid_key", "geometry"]],
+                    how="inner",
+                    predicate="within",
+                )
+                if not joined_lev.empty:
+                    for fk_l, grp_l in joined_lev.groupby("_fid_key"):
+                        idx_u = grp_l.index.unique()
+                        sub_l = gdf_lev_wgs.loc[idx_u]
+                        pts_l = gdf_lev_pts.loc[idx_u].geometry
+                        lats_l = pts_l.y.to_numpy(dtype=np.float64)
+                        lons_l = pts_l.x.to_numpy(dtype=np.float64)
+                        pv_arr = sub_l[c_pv_l].fillna("").astype(str).to_numpy() if c_pv_l else np.full(len(idx_u), "")
+                        sr_arr = sub_l[c_sr_l].fillna("").astype(str).to_numpy() if c_sr_l else np.full(len(idx_u), "")
+                        mid_arr = sub_l["medidorId"].fillna("").astype(str).to_numpy() if "medidorId" in sub_l.columns else np.full(len(idx_u), "")
+                        usu_arr = sub_l["usuarioNombre"].fillna("").astype(str).to_numpy() if "usuarioNombre" in sub_l.columns else np.full(len(idx_u), "")
+                        fec_arr = sub_l["fechaRegistro"].fillna("").astype(str).to_numpy() if "fechaRegistro" in sub_l.columns else np.full(len(idx_u), "")
+
+                        lev_por_pol[str(fk_l)] = [
+                            {
+                                "lat": float(lats_l[k]),
+                                "lon": float(lons_l[k]),
+                                "predio": str(pv_arr[k]),
+                                "serie": str(sr_arr[k]),
+                                "medidor_id": str(mid_arr[k]),
+                                "usuario": str(usu_arr[k]),
+                                "fecha": str(fec_arr[k]),
+                            }
+                            for k in range(len(idx_u))
+                        ]
 
         lotes_por_pol = {}
         if gdf_mr_prep is not None and not gdf_mr_prep.empty and gdf_lotes_wgs is not None and not gdf_lotes_wgs.empty:
             n_lt = len(gdf_lotes_wgs)
             geoms_lt_all = gdf_lotes_wgs.geometry.to_numpy()
-            id_lt_arr = gdf_lotes_wgs["id"].fillna("").astype(str).to_numpy() if "id" in gdf_lotes_wgs.columns else np.full(n_lt, "")
-            fid_lt_arr = gdf_lotes_wgs["fid"].fillna("").astype(str).to_numpy() if "fid" in gdf_lotes_wgs.columns else np.full(n_lt, "")
-            cve_lt_arr = gdf_lotes_wgs["CVE_CAT_OR"].fillna("").astype(str).to_numpy() if "CVE_CAT_OR" in gdf_lotes_wgs.columns else np.full(n_lt, "")
-            nom_asen_arr = gdf_lotes_wgs["NOM_ASEN"].fillna("").astype(str).to_numpy() if "NOM_ASEN" in gdf_lotes_wgs.columns else np.full(n_lt, "")
-            tipo_lt_arr = gdf_lotes_wgs["TIPO"].fillna("").astype(str).to_numpy() if "TIPO" in gdf_lotes_wgs.columns else np.full(n_lt, "")
             nom_com_arr = gdf_lotes_wgs["NOMBRE_COM"].fillna("").astype(str).to_numpy() if "NOMBRE_COM" in gdf_lotes_wgs.columns else np.full(n_lt, "")
             sec_num_lt_arr = gdf_lotes_wgs["Sector"].fillna("").astype(str).to_numpy() if "Sector" in gdf_lotes_wgs.columns else np.full(n_lt, "")
             dist_lt_arr = gdf_lotes_wgs["Distrito"].fillna("").astype(str).to_numpy() if "Distrito" in gdf_lotes_wgs.columns else np.full(n_lt, "")
-            col_lt_arr = gdf_lotes_wgs["Col_atl"].fillna("").astype(str).to_numpy() if "Col_atl" in gdf_lotes_wgs.columns else np.full(n_lt, "")
-            mr_lt_arr = gdf_lotes_wgs["MR"].fillna("").astype(str).to_numpy() if "MR" in gdf_lotes_wgs.columns else np.full(n_lt, "")
             sec_lt_arr = (
                 gdf_lotes_wgs["Sector_comercial"].fillna("").astype(str).map(_norm_sec_com).to_numpy()
                 if "Sector_comercial" in gdf_lotes_wgs.columns
                 else np.full(n_lt, "")
             )
-            orden_lt_arr = gdf_lotes_wgs["Orden_inst"].fillna("").astype(str).to_numpy() if "Orden_inst" in gdf_lotes_wgs.columns else np.full(n_lt, "")
 
             def _item_lote(pos_i):
                 return {
                     "geojson": _geom_mapping(geoms_lt_all[pos_i]),
-                    "id_lote": str(id_lt_arr[pos_i]),
-                    "fid_lote": str(fid_lt_arr[pos_i]),
-                    "cve_cat": str(cve_lt_arr[pos_i]),
-                    "nom_asen": str(nom_asen_arr[pos_i]),
-                    "tipo": str(tipo_lt_arr[pos_i]),
                     "nombre_com": str(nom_com_arr[pos_i]),
                     "sector": str(sec_num_lt_arr[pos_i]),
                     "distrito": str(dist_lt_arr[pos_i]),
-                    "colonia": str(col_lt_arr[pos_i]),
-                    "mr": str(mr_lt_arr[pos_i]),
-                    "sector_com": str(sec_lt_arr[pos_i]),
-                    "orden_inst": str(orden_lt_arr[pos_i]),
                 }
 
             pos_by_sec = {}
@@ -2792,12 +2799,12 @@ with tab_principal:
                 const polGeojson = {gdf_geojson_str};
                 const colGeojson = {col_geojson_str};
                 const poligonosData = {_json.dumps(pol_js)};
+                const todosLevantamientos = {_json.dumps(todos_lev_js)};
 
                 const polLayerMap = {{}};
                 const polPopupMap = {{}};
                 const ptsExtLayerMap = {{}};
                 const ptsMiaaLayerMap = {{}};
-                const ptsLevLayerMap = {{}};
                 const lotesLayerMap = {{}};
                 const badgeElMap = {{}};
                 let activoFid = null;
@@ -2808,8 +2815,33 @@ with tab_principal:
                 const fgBadges = L.layerGroup().addTo(map);
                 const fgExtActivo = L.layerGroup().addTo(map);
                 const fgMiaaActivo = L.layerGroup().addTo(map);
-                const fgLevActivo = L.layerGroup();
-                const fgLotesActivo = L.layerGroup().addTo(map);
+                const fgLevantamientos = L.layerGroup();
+                const fgLotes = L.layerGroup();
+
+                todosLevantamientos.forEach(function(lv) {{
+                    const predV = lv.predio || 'N/D';
+                    const serV = lv.serie || 'N/D';
+                    const medIdV = lv.medidor_id || 'N/D';
+                    const usuV = lv.usuario || 'N/D';
+                    const fecV = lv.fecha || 'N/D';
+                    const popLev =
+                        `<div class="pol-popup-grid">` +
+                        `<div class="pol-popup-title">Levantamiento (Predio_Viv: ${{predV}})</div>` +
+                        filaPopup('Predio_Viv', predV) +
+                        filaPopup('Serie', serV) +
+                        filaPopup('medidorId', medIdV) +
+                        filaPopup('Usuario', usuV) +
+                        filaPopup('Fecha', fecV) +
+                        `</div>`;
+                    L.circleMarker([lv.lat, lv.lon], {{
+                        renderer: canvasRenderer,
+                        radius: 4,
+                        color: '#059669',
+                        fillColor: '#10b981',
+                        fillOpacity: 0.92,
+                        weight: 1.3
+                    }}).bindPopup(popLev, {{ maxWidth: 290 }}).addTo(fgLevantamientos);
+                }});
 
                 if (colGeojson) {{
                     L.geoJSON(colGeojson, {{
@@ -2951,7 +2983,6 @@ with tab_principal:
                 poligonosData.forEach(function(p) {{
                     const grpExt = L.layerGroup();
                     const grpMiaa = L.layerGroup();
-                    const grpLev = L.layerGroup();
                     const grpLotes = L.layerGroup();
 
                     (p.puntos || []).forEach(function(pt) {{
@@ -2981,61 +3012,16 @@ with tab_principal:
                         else cm.addTo(grpMiaa);
                     }});
 
-                    (p.levantamientos || []).forEach(function(lv) {{
-                        const predV = lv.predio || 'N/D';
-                        const serV = lv.serie || 'N/D';
-                        const medIdV = lv.medidor_id || 'N/D';
-                        const usuV = lv.usuario || 'N/D';
-                        const fecV = lv.fecha || 'N/D';
-                        const popLev =
-                            `<div class="pol-popup-grid">` +
-                            `<div class="pol-popup-title">Levantamiento (Predio_Viv: ${{predV}})</div>` +
-                            filaPopup('Predio_Viv', predV) +
-                            filaPopup('Serie', serV) +
-                            filaPopup('medidorId', medIdV) +
-                            filaPopup('Usuario', usuV) +
-                            filaPopup('Fecha', fecV) +
-                            `</div>`;
-                        const cmLev = L.circleMarker([lv.lat, lv.lon], {{
-                            renderer: canvasRenderer,
-                            radius: 4,
-                            color: '#059669',
-                            fillColor: '#10b981',
-                            fillOpacity: 0.92,
-                            weight: 1.3
-                        }}).bindPopup(popLev, {{ maxWidth: 290 }});
-                        cmLev.addTo(grpLev);
-                    }});
-
                     (p.lotes || []).forEach(function(lt) {{
                         if (!lt.geojson) return;
-                        const idLt = lt.id_lote || 'N/D';
-                        const fidLt = lt.fid_lote || 'N/D';
-                        const cveLt = lt.cve_cat || 'N/D';
-                        const nomAsenLt = lt.nom_asen || 'N/D';
-                        const tipoLt = lt.tipo || 'N/D';
                         const nomComLt = lt.nombre_com || 'N/D';
                         const secLt = lt.sector || 'N/D';
                         const distLt = lt.distrito || 'N/D';
-                        const colLt = lt.colonia || 'N/D';
-                        const mrLt = lt.mr || 'N/D';
-                        const secComLt = lt.sector_com || 'N/D';
-                        const ordenLt = lt.orden_inst || 'N/D';
                         const popLt =
                             `<div class="pol-popup-grid">` +
-                            `<div class="pol-popup-title">Lote (Sector_comercial: ${{secComLt}})</div>` +
-                            filaPopup('id', idLt) +
-                            filaPopup('fid', fidLt) +
-                            filaPopup('CVE_CAT_OR', cveLt) +
-                            filaPopup('NOM_ASEN', nomAsenLt) +
-                            filaPopup('TIPO', tipoLt) +
                             filaPopup('NOMBRE_COM', nomComLt) +
                             filaPopup('Sector', secLt) +
                             filaPopup('Distrito', distLt) +
-                            filaPopup('Col_atl', colLt) +
-                            filaPopup('MR', mrLt) +
-                            filaPopup('Sector_comercial', secComLt) +
-                            filaPopup('Orden_inst', ordenLt) +
                             `</div>`;
                         const polyLt = L.geoJSON(lt.geojson, {{
                             renderer: canvasRenderer,
@@ -3046,13 +3032,13 @@ with tab_principal:
                                 fillColor: '#000000',
                                 fillOpacity: 0.0
                             }}
-                        }}).bindPopup(popLt, {{ maxWidth: 290 }});
+                        }}).bindPopup(popLt, {{ maxWidth: 260 }});
                         polyLt.addTo(grpLotes);
+                        polyLt.addTo(fgLotes);
                     }});
 
                     ptsExtLayerMap[p.fid] = grpExt;
                     ptsMiaaLayerMap[p.fid] = grpMiaa;
-                    ptsLevLayerMap[p.fid] = grpLev;
                     lotesLayerMap[p.fid] = grpLotes;
 
                     const icon = L.divIcon({{
@@ -3079,20 +3065,12 @@ with tab_principal:
                 function renderPuntosActivos(fid) {{
                     fgExtActivo.clearLayers();
                     fgMiaaActivo.clearLayers();
-                    fgLevActivo.clearLayers();
-                    fgLotesActivo.clearLayers();
                     if (!fid) return;
                     if (ptsExtLayerMap[fid]) {{
                         ptsExtLayerMap[fid].eachLayer(function(l) {{ fgExtActivo.addLayer(l); }});
                     }}
                     if (ptsMiaaLayerMap[fid]) {{
                         ptsMiaaLayerMap[fid].eachLayer(function(l) {{ fgMiaaActivo.addLayer(l); }});
-                    }}
-                    if (ptsLevLayerMap[fid]) {{
-                        ptsLevLayerMap[fid].eachLayer(function(l) {{ fgLevActivo.addLayer(l); }});
-                    }}
-                    if (lotesLayerMap[fid]) {{
-                        lotesLayerMap[fid].eachLayer(function(l) {{ fgLotesActivo.addLayer(l); }});
                     }}
                 }}
 
@@ -3104,17 +3082,12 @@ with tab_principal:
                     }}
                     fgExtActivo.clearLayers();
                     fgMiaaActivo.clearLayers();
-                    fgLevActivo.clearLayers();
-                    fgLotesActivo.clearLayers();
                     poligonosData.forEach(function(p) {{
                         if (ptsExtLayerMap[p.fid]) {{
                             ptsExtLayerMap[p.fid].eachLayer(function(l) {{ fgExtActivo.addLayer(l); }});
                         }}
                         if (ptsMiaaLayerMap[p.fid]) {{
                             ptsMiaaLayerMap[p.fid].eachLayer(function(l) {{ fgMiaaActivo.addLayer(l); }});
-                        }}
-                        if (ptsLevLayerMap[p.fid]) {{
-                            ptsLevLayerMap[p.fid].eachLayer(function(l) {{ fgLevActivo.addLayer(l); }});
                         }}
                     }});
                     document.getElementById('btnResetPts').style.display = 'block';
@@ -3167,8 +3140,8 @@ with tab_principal:
                         "Polígonos Instalación MR": fgPolMr,
                         "Porcentaje de Instalación": fgPorcInst,
                         "Polígonos de Colonias": fgColonias,
-                        "Levantamientos": fgLevActivo,
-                        "Lotes": fgLotesActivo,
+                        "Levantamientos": fgLevantamientos,
+                        "Lotes": fgLotes,
                         "Conteo por Polígono": fgBadges,
                         "Instalaciones Externo": fgExtActivo,
                         "Instalaciones MIAA": fgMiaaActivo
