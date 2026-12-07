@@ -1786,10 +1786,114 @@ else:
 # SECCIÓN 8 PESTAÑA: DASHBOARD PRINCIPAL
 # ------------------------------------------------------------------------------
 with tab_principal:
+    import os as _os_lt
     import json as _json
+    from sqlalchemy import create_engine as _create_engine_lt, text as _text_lt
     from streamlit.components.v1 import html as _components_html
 
+    def _resolver_engine_pg_lotes():
+        for var_name in ("engine_pg", "pg_engine", "ENGINE_PG", "engine_postgres", "db_engine"):
+            obj = globals().get(var_name)
+            if obj is not None and hasattr(obj, "connect"):
+                return obj
+        for fn_name in (
+            "get_pg_engine",
+            "obtener_engine_pg",
+            "get_engine_pg",
+            "crear_engine_pg",
+            "obtener_conexion_pg",
+        ):
+            fn = globals().get(fn_name)
+            if callable(fn):
+                try:
+                    res = fn()
+                    if hasattr(res, "connect"):
+                        return res
+                except Exception:
+                    pass
+        try:
+            pg_cfg = st.secrets.get("postgres") or st.secrets.get("postgresql") or st.secrets.get("pg")
+            if pg_cfg:
+                url = pg_cfg.get("url") or (
+                    f"postgresql+psycopg2://{pg_cfg['user']}:{pg_cfg['password']}@"
+                    f"{pg_cfg['host']}:{pg_cfg.get('port', 5432)}/{pg_cfg['dbname']}"
+                )
+                return _create_engine_lt(url, pool_pre_ping=True)
+        except Exception:
+            pass
+
+        pg_url_env = _os_lt.getenv("POSTGRES_URL") or _os_lt.getenv("DATABASE_URL")
+        if pg_url_env:
+            return _create_engine_lt(pg_url_env, pool_pre_ping=True)
+        return None
+
+    @st.cache_data(ttl=300, show_spinner=False)
+    def cargar_lotes_pg():
+        eng = _resolver_engine_pg_lotes()
+        if eng is None:
+            return gpd.GeoDataFrame()
+
+        queries_candidatas = [
+            "SELECT * FROM public.\"Predios_MR60ZLINK\"",
+            "SELECT * FROM \"Predios_MR60ZLINK\"",
+            "SELECT * FROM public.predios_mr60zlink",
+            "SELECT * FROM predios_mr60zlink",
+        ]
+
+        for q_sql in queries_candidatas:
+            try:
+                with eng.connect() as conn:
+                    df_raw = pd.read_sql(_text_lt(q_sql), conn)
+                if df_raw is None or df_raw.empty:
+                    continue
+
+                geom_col = next(
+                    (c for c in ["geom", "geometry", "the_geom", "wkb_geometry"] if c in df_raw.columns),
+                    None,
+                )
+                if geom_col is not None:
+                    try:
+                        gdf_out = gpd.GeoDataFrame(df_raw, geometry=geom_col)
+                        if gdf_out.geometry.dtype == object:
+                            first_val = gdf_out.geometry.dropna().iloc[0] if not gdf_out.geometry.dropna().empty else None
+                            if isinstance(first_val, (bytes, bytearray, memoryview)):
+                                from shapely import wkb as _wkb_lt
+                                gdf_out["geometry"] = [
+                                    _wkb_lt.loads(bytes(v)) if v is not None else None
+                                    for v in gdf_out["geometry"]
+                                ]
+                                gdf_out = gpd.GeoDataFrame(gdf_out, geometry="geometry")
+                            elif isinstance(first_val, str):
+                                from shapely import wkt as _wkt_lt
+                                gdf_out["geometry"] = [
+                                    _wkt_lt.loads(v) if v is not None else None
+                                    for v in gdf_out["geometry"]
+                                ]
+                                gdf_out = gpd.GeoDataFrame(gdf_out, geometry="geometry")
+                        return gdf_out
+                    except Exception:
+                        pass
+
+                c_lat = next((c for c in ["latitud", "Latitud", "LATITUD", "lat", "y", "Y"] if c in df_raw.columns), None)
+                c_lon = next((c for c in ["longitud", "Longitud", "LONGITUD", "lon", "lng", "x", "X"] if c in df_raw.columns), None)
+                if c_lat and c_lon:
+                    la = pd.to_numeric(df_raw[c_lat], errors="coerce")
+                    lo = pd.to_numeric(df_raw[c_lon], errors="coerce")
+                    gdf_pt = gpd.GeoDataFrame(
+                        df_raw,
+                        geometry=gpd.points_from_xy(lo, la),
+                        crs="EPSG:4326",
+                    )
+                    return gdf_pt
+
+                return gpd.GeoDataFrame(df_raw)
+            except Exception:
+                continue
+
+        return gpd.GeoDataFrame()
+
     gdf_levantamientos_src = cargar_levantamientos_pg()
+    gdf_lotes_src = cargar_lotes_pg()
 
     def _normalizar_predio_viv(val):
         if val is None or (isinstance(val, float) and pd.isna(val)):
@@ -1962,6 +2066,7 @@ with tab_principal:
         firma_mr,
         firma_col,
         firma_lev,
+        firma_lotes,
         es_oscuro_flag,
         azul_texto_val,
         meta_tot_val,
@@ -1972,6 +2077,7 @@ with tab_principal:
         _gdf_mr,
         _gdf_col,
         _gdf_lev,
+        _gdf_lotes,
         _theme_snap,
     ):
         colores_pol_paleta = [
@@ -1984,6 +2090,9 @@ with tab_principal:
         predios_levantados_set = _obtener_predios_levantados_con_coord(firma_lev, _gdf_lev)
         gdf_lev_wgs = _preparar_gdf_wgs84(
             firma_lev, _gdf_lev, geom_col_name="geom", filtrar_coord_validas=True
+        )
+        gdf_lotes_wgs = _preparar_gdf_wgs84(
+            firma_lotes, _gdf_lotes, geom_col_name="geom", filtrar_coord_validas=True
         )
 
         gdf_mr_prep = None
@@ -2036,6 +2145,56 @@ with tab_principal:
                             "fecha": str(fec_arr[k]),
                         }
                         for k in range(len(idx_u))
+                    ]
+
+        lotes_por_pol = {}
+        if gdf_mr_prep is not None and not gdf_mr_prep.empty and gdf_lotes_wgs is not None and not gdf_lotes_wgs.empty:
+            gdf_lotes_rep = gdf_lotes_wgs.copy()
+            gdf_lotes_rep["geometry"] = gdf_lotes_rep.geometry.representative_point()
+            joined_lotes = gpd.sjoin(
+                gdf_lotes_rep,
+                gdf_mr_prep[["_fid_key", "geometry"]],
+                how="inner",
+                predicate="within",
+            )
+            if not joined_lotes.empty:
+                c_pv_lt = next(
+                    (c for c in ["Predio_Viv", "predio_viv", "PREDIO_VIV", "predio", "Predio"] if c in gdf_lotes_wgs.columns),
+                    None,
+                )
+                c_cta_lt = next(
+                    (c for c in ["cuenta", "Cuenta", "CUENTA", "clave", "Clave", "CVE_LOT", "cve_lot"] if c in gdf_lotes_wgs.columns),
+                    None,
+                )
+                c_col_lt = next(
+                    (c for c in ["colonia", "Colonia", "COLONIA", "NOM_ASEN", "nom_asen", "Col_atl"] if c in gdf_lotes_wgs.columns),
+                    None,
+                )
+                c_dom_lt = next(
+                    (c for c in ["domicilio", "Domicilio", "DOMICILIO", "calle", "Calle"] if c in gdf_lotes_wgs.columns),
+                    None,
+                )
+                for fk_lt, grp_lt in joined_lotes.groupby("_fid_key"):
+                    idx_lt_u = grp_lt.index.unique()
+                    sub_lt = gdf_lotes_wgs.loc[idx_lt_u]
+                    pts_lt = gdf_lotes_rep.loc[idx_lt_u].geometry
+                    lats_lt = pts_lt.y.to_numpy(dtype=np.float64)
+                    lons_lt = pts_lt.x.to_numpy(dtype=np.float64)
+                    pv_lt_arr = sub_lt[c_pv_lt].fillna("").astype(str).to_numpy() if c_pv_lt else np.full(len(idx_lt_u), "")
+                    cta_lt_arr = sub_lt[c_cta_lt].fillna("").astype(str).to_numpy() if c_cta_lt else np.full(len(idx_lt_u), "")
+                    col_lt_arr = sub_lt[c_col_lt].fillna("").astype(str).to_numpy() if c_col_lt else np.full(len(idx_lt_u), "")
+                    dom_lt_arr = sub_lt[c_dom_lt].fillna("").astype(str).to_numpy() if c_dom_lt else np.full(len(idx_lt_u), "")
+
+                    lotes_por_pol[str(fk_lt)] = [
+                        {
+                            "lat": float(lats_lt[k]),
+                            "lon": float(lons_lt[k]),
+                            "predio": str(pv_lt_arr[k]),
+                            "cuenta": str(cta_lt_arr[k]),
+                            "colonia": str(col_lt_arr[k]),
+                            "domicilio": str(dom_lt_arr[k]),
+                        }
+                        for k in range(len(idx_lt_u))
                     ]
 
         col_geojson_str = (
@@ -2300,8 +2459,9 @@ with tab_principal:
                 fk_p = str(r_p["_fid_key"])
                 pts_p = pts_por_pol.get(fk_p, [])
                 lev_p = lev_por_pol.get(fk_p, [])
+                lotes_p = lotes_por_pol.get(fk_p, [])
                 cant_p = len(pts_p)
-                if cant_p <= 0 and len(lev_p) <= 0:
+                if cant_p <= 0 and len(lev_p) <= 0 and len(lotes_p) <= 0:
                     continue
                 pt_rep = geom_p.representative_point()
                 pol_js.append({
@@ -2314,6 +2474,7 @@ with tab_principal:
                     "color": colores_pol_paleta[i_p % len(colores_pol_paleta)],
                     "puntos": pts_p,
                     "levantamientos": lev_p,
+                    "lotes": lotes_p,
                 })
         else:
             gdf_geojson_str = "null"
@@ -2573,6 +2734,7 @@ with tab_principal:
                 const ptsExtLayerMap = {{}};
                 const ptsMiaaLayerMap = {{}};
                 const ptsLevLayerMap = {{}};
+                const lotesLayerMap = {{}};
                 const badgeElMap = {{}};
                 let activoFid = null;
 
@@ -2583,6 +2745,7 @@ with tab_principal:
                 const fgExtActivo = L.layerGroup().addTo(map);
                 const fgMiaaActivo = L.layerGroup().addTo(map);
                 const fgLevActivo = L.layerGroup();
+                const fgLotesActivo = L.layerGroup().addTo(map);
 
                 if (colGeojson) {{
                     L.geoJSON(colGeojson, {{
@@ -2725,6 +2888,7 @@ with tab_principal:
                     const grpExt = L.layerGroup();
                     const grpMiaa = L.layerGroup();
                     const grpLev = L.layerGroup();
+                    const grpLotes = L.layerGroup();
 
                     (p.puntos || []).forEach(function(pt) {{
                         const colorEstado = pt.levantado ? '#16a34a' : '#ef4444';
@@ -2779,9 +2943,34 @@ with tab_principal:
                         cmLev.addTo(grpLev);
                     }});
 
+                    (p.lotes || []).forEach(function(lt) {{
+                        const predLt = lt.predio || 'N/D';
+                        const ctaLt = lt.cuenta || 'N/D';
+                        const colLt = lt.colonia || 'N/D';
+                        const domLt = lt.domicilio || 'N/D';
+                        const popLt =
+                            `<div class="pol-popup-grid">` +
+                            `<div class="pol-popup-title">Lote (Predio_Viv: ${{predLt}})</div>` +
+                            filaPopup('Predio_Viv', predLt) +
+                            filaPopup('Cuenta', ctaLt) +
+                            filaPopup('Colonia', colLt) +
+                            filaPopup('Domicilio', domLt) +
+                            `</div>`;
+                        const cmLt = L.circleMarker([lt.lat, lt.lon], {{
+                            renderer: canvasRenderer,
+                            radius: 4,
+                            color: '#0284c7',
+                            fillColor: '#38bdf8',
+                            fillOpacity: 0.92,
+                            weight: 1.4
+                        }}).bindPopup(popLt, {{ maxWidth: 290 }});
+                        cmLt.addTo(grpLotes);
+                    }});
+
                     ptsExtLayerMap[p.fid] = grpExt;
                     ptsMiaaLayerMap[p.fid] = grpMiaa;
                     ptsLevLayerMap[p.fid] = grpLev;
+                    lotesLayerMap[p.fid] = grpLotes;
 
                     const icon = L.divIcon({{
                         className: '',
@@ -2808,6 +2997,7 @@ with tab_principal:
                     fgExtActivo.clearLayers();
                     fgMiaaActivo.clearLayers();
                     fgLevActivo.clearLayers();
+                    fgLotesActivo.clearLayers();
                     if (!fid) return;
                     if (ptsExtLayerMap[fid]) {{
                         ptsExtLayerMap[fid].eachLayer(function(l) {{ fgExtActivo.addLayer(l); }});
@@ -2817,6 +3007,9 @@ with tab_principal:
                     }}
                     if (ptsLevLayerMap[fid]) {{
                         ptsLevLayerMap[fid].eachLayer(function(l) {{ fgLevActivo.addLayer(l); }});
+                    }}
+                    if (lotesLayerMap[fid]) {{
+                        lotesLayerMap[fid].eachLayer(function(l) {{ fgLotesActivo.addLayer(l); }});
                     }}
                 }}
 
@@ -2829,6 +3022,7 @@ with tab_principal:
                     fgExtActivo.clearLayers();
                     fgMiaaActivo.clearLayers();
                     fgLevActivo.clearLayers();
+                    fgLotesActivo.clearLayers();
                     poligonosData.forEach(function(p) {{
                         if (ptsExtLayerMap[p.fid]) {{
                             ptsExtLayerMap[p.fid].eachLayer(function(l) {{ fgExtActivo.addLayer(l); }});
@@ -2891,6 +3085,7 @@ with tab_principal:
                         "Porcentaje de Instalación": fgPorcInst,
                         "Polígonos de Colonias": fgColonias,
                         "Levantamientos": fgLevActivo,
+                        "Lotes": fgLotesActivo,
                         "Conteo por Polígono": fgBadges,
                         "Instalaciones Externo": fgExtActivo,
                         "Instalaciones MIAA": fgMiaaActivo
@@ -2958,6 +3153,7 @@ with tab_principal:
     firma_mr_str = _hash_df_ligero(gdf_poligonos_mr)
     firma_col_str = _hash_df_ligero(gdf_colonias)
     firma_lev_str = _hash_df_ligero(gdf_levantamientos_src)
+    firma_lotes_str = _hash_df_ligero(gdf_lotes_src)
 
     theme_snapshot = {
         "card_bg": THEME["card_bg"],
@@ -2977,6 +3173,7 @@ with tab_principal:
             firma_mr_str,
             firma_col_str,
             firma_lev_str,
+            firma_lotes_str,
             ES_OSCURO,
             AZUL_TEXTO,
             meta_total,
@@ -2987,6 +3184,7 @@ with tab_principal:
             gdf_poligonos_mr,
             gdf_colonias,
             gdf_levantamientos_src,
+            gdf_lotes_src,
             theme_snapshot,
         )
 
