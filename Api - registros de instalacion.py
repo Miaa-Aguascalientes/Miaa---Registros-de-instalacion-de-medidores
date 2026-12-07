@@ -1790,7 +1790,7 @@ with tab_principal:
     import re as _re_lt
     import json as _json
     from shapely import wkb as _wkb_lt, wkt as _wkt_lt
-    from shapely.geometry import mapping as _geom_mapping, Point as _Point_lt
+    from shapely.geometry import mapping as _geom_mapping
     from sqlalchemy import create_engine as _create_engine_lt, text as _text_lt
     from streamlit.components.v1 import html as _components_html
 
@@ -1911,19 +1911,6 @@ with tab_principal:
         except Exception:
             return s_id
 
-    def _norm_sec_com(val):
-        if val is None or (isinstance(val, float) and pd.isna(val)):
-            return ""
-        s = str(val).strip().upper()
-        if s in ("", "NONE", "NAN", "NULL", "N/D"):
-            return ""
-        try:
-            if "_limpiar_sector" in globals() and callable(globals()["_limpiar_sector"]):
-                s = str(globals()["_limpiar_sector"](s)).strip().upper()
-        except Exception:
-            pass
-        return _re_lt.sub(r"\s+", " ", s)
-
     def _formato_badge_conteo(n):
         n_int = int(n)
         if n_int >= 1000:
@@ -1977,6 +1964,11 @@ with tab_principal:
         if poly_4326 is None or poly_4326.is_empty:
             return lev_items, lotes_items
 
+        minx, miny, maxx, maxy = poly_4326.bounds
+        pad = 0.012
+        b_minx, b_maxx = float(minx) - pad, float(maxx) + pad
+        b_miny, b_maxy = float(miny) - pad, float(maxy) + pad
+
         poly_32613 = None
         try:
             gs_4326 = gpd.GeoSeries([poly_4326], crs="EPSG:4326").to_crs("EPSG:32613")
@@ -1986,43 +1978,46 @@ with tab_principal:
 
         try:
             with eng.connect() as conn:
-                wkt_32613_txt = poly_32613.wkt if poly_32613 is not None else None
-                sql_lev_spatial = None
-                params_lev = {}
+                df_lev_p = pd.DataFrame()
+                sql_lev_1 = (
+                    'SELECT fid, "medidorId", serie, domicilio, colonia, '
+                    'latitud, longitud, "usuarioNombre", "fechaRegistro", '
+                    '"Predio_Viv", "Latitud", "Longitud", ST_AsText(geom) AS geom_wkt '
+                    'FROM "Usuarios"."levantamientos" '
+                    'WHERE (latitud BETWEEN :miny AND :maxy AND longitud BETWEEN :minx AND :maxx) '
+                    'OR ("Latitud" BETWEEN :miny AND :maxy AND "Longitud" BETWEEN :minx AND :maxx)'
+                )
+                try:
+                    df_lev_p = pd.read_sql(
+                        _text_lt(sql_lev_1),
+                        conn,
+                        params={"minx": b_minx, "maxx": b_maxx, "miny": b_miny, "maxy": b_maxy},
+                    )
+                except Exception:
+                    df_lev_p = pd.DataFrame()
 
-                if wkt_32613_txt:
-                    sql_lev_spatial = (
+                if df_lev_p.empty and poly_32613 is not None:
+                    ux_min, uy_min, ux_max, uy_max = poly_32613.bounds
+                    upad = 1200.0
+                    sql_lev_2 = (
                         'SELECT fid, "medidorId", serie, domicilio, colonia, '
                         'latitud, longitud, "usuarioNombre", "fechaRegistro", '
                         '"Predio_Viv", "Latitud", "Longitud", ST_AsText(geom) AS geom_wkt '
                         'FROM "Usuarios"."levantamientos" '
                         'WHERE geom IS NOT NULL '
-                        'AND ST_Intersects(geom, ST_GeomFromText(:wkt_poly, 32613))'
-                    )
-                    params_lev = {"wkt_poly": wkt_32613_txt}
-
-                df_lev_p = pd.DataFrame()
-                if sql_lev_spatial:
-                    try:
-                        df_lev_p = pd.read_sql(_text_lt(sql_lev_spatial), conn, params=params_lev)
-                    except Exception:
-                        df_lev_p = pd.DataFrame()
-
-                if df_lev_p.empty:
-                    minx, miny, maxx, maxy = poly_4326.bounds
-                    sql_lev_bbox = (
-                        'SELECT fid, "medidorId", serie, domicilio, colonia, '
-                        'latitud, longitud, "usuarioNombre", "fechaRegistro", '
-                        '"Predio_Viv", "Latitud", "Longitud", ST_AsText(geom) AS geom_wkt '
-                        'FROM "Usuarios"."levantamientos" '
-                        'WHERE ((latitud BETWEEN :miny AND :maxy AND longitud BETWEEN :minx AND :maxx) '
-                        'OR ("Latitud" BETWEEN :miny AND :maxy AND "Longitud" BETWEEN :minx AND :maxx))'
+                        'AND ST_X(ST_PointOnSurface(geom)) BETWEEN :uxmin AND :uxmax '
+                        'AND ST_Y(ST_PointOnSurface(geom)) BETWEEN :uymin AND :uymax'
                     )
                     try:
                         df_lev_p = pd.read_sql(
-                            _text_lt(sql_lev_bbox),
+                            _text_lt(sql_lev_2),
                             conn,
-                            params={"minx": float(minx), "maxx": float(maxx), "miny": float(miny), "maxy": float(maxy)},
+                            params={
+                                "uxmin": float(ux_min) - upad,
+                                "uxmax": float(ux_max) + upad,
+                                "uymin": float(uy_min) - upad,
+                                "uymax": float(uy_max) + upad,
+                            },
                         )
                     except Exception:
                         df_lev_p = pd.DataFrame()
@@ -2045,8 +2040,7 @@ with tab_principal:
                                     pass
                         if not (np.isfinite(la_v) and np.isfinite(lo_v)) or (la_v == 0.0 and lo_v == 0.0):
                             continue
-                        pt_chk = _Point_lt(float(lo_v), float(la_v))
-                        if not poly_4326.buffer(0.00005).intersects(pt_chk):
+                        if not (b_miny <= float(la_v) <= b_maxy and b_minx <= float(lo_v) <= b_maxx):
                             continue
                         lev_items.append({
                             "lat": float(la_v),
@@ -2059,27 +2053,43 @@ with tab_principal:
                         })
 
                 df_lt_p = pd.DataFrame()
-                if wkt_32613_txt:
-                    sql_lt_spatial = (
+                if poly_32613 is not None:
+                    ux_min, uy_min, ux_max, uy_max = poly_32613.bounds
+                    upad = 800.0
+                    sql_lt_1 = (
                         'SELECT ST_AsText(geom) AS geom_wkt, "NOMBRE_COM", "Sector", "Distrito", "Sector_comercial" '
                         'FROM "Usuarios"."Predios_MR60ZLINK" '
                         'WHERE geom IS NOT NULL '
-                        'AND ST_Intersects(geom, ST_GeomFromText(:wkt_poly, 32613))'
+                        'AND ST_X(ST_PointOnSurface(geom)) BETWEEN :uxmin AND :uxmax '
+                        'AND ST_Y(ST_PointOnSurface(geom)) BETWEEN :uymin AND :uymax'
                     )
                     try:
-                        df_lt_p = pd.read_sql(_text_lt(sql_lt_spatial), conn, params={"wkt_poly": wkt_32613_txt})
+                        df_lt_p = pd.read_sql(
+                            _text_lt(sql_lt_1),
+                            conn,
+                            params={
+                                "uxmin": float(ux_min) - upad,
+                                "uxmax": float(ux_max) + upad,
+                                "uymin": float(uy_min) - upad,
+                                "uymax": float(uy_max) + upad,
+                            },
+                        )
                     except Exception:
                         df_lt_p = pd.DataFrame()
 
                 if df_lt_p.empty and sec_com_pol_str:
-                    sql_lt_sec = (
+                    sql_lt_2 = (
                         'SELECT ST_AsText(geom) AS geom_wkt, "NOMBRE_COM", "Sector", "Distrito", "Sector_comercial" '
                         'FROM "Usuarios"."Predios_MR60ZLINK" '
                         'WHERE geom IS NOT NULL '
                         'AND UPPER(TRIM("Sector_comercial"::text)) = :sec_com'
                     )
                     try:
-                        df_lt_p = pd.read_sql(_text_lt(sql_lt_sec), conn, params={"sec_com": str(sec_com_pol_str).strip().upper()})
+                        df_lt_p = pd.read_sql(
+                            _text_lt(sql_lt_2),
+                            conn,
+                            params={"sec_com": str(sec_com_pol_str).strip().upper()},
+                        )
                     except Exception:
                         df_lt_p = pd.DataFrame()
 
@@ -2091,6 +2101,9 @@ with tab_principal:
                         sub_gs = gpd.GeoSeries([geoms_lt[i] for i in valid_idx], crs="EPSG:32613").to_crs("EPSG:4326")
                         for idx_g, geom_4326 in enumerate(sub_gs):
                             if geom_4326 is None or geom_4326.is_empty:
+                                continue
+                            pt_c = geom_4326.representative_point()
+                            if not (b_miny <= float(pt_c.y) <= b_maxy and b_minx <= float(pt_c.x) <= b_maxx):
                                 continue
                             r_lt = sub_df.iloc[idx_g]
                             lotes_items.append({
@@ -2137,7 +2150,6 @@ with tab_principal:
         lotes_sel_list = _json.loads(lotes_sel_json_str) if lotes_sel_json_str else []
 
         gdf_mr_prep = None
-        pol_meta_map = {}
         if _gdf_mr is not None and not _gdf_mr.empty:
             gdf_mr_prep = _gdf_mr.copy()
             gdf_mr_prep["_fid_key"] = [
@@ -2147,23 +2159,6 @@ with tab_principal:
             bounds_mr = gdf_mr_prep.total_bounds
             base_map_lon = float((bounds_mr[0] + bounds_mr[2]) / 2.0)
             base_map_lat = float((bounds_mr[1] + bounds_mr[3]) / 2.0)
-
-            try:
-                if gdf_mr_prep.crs is None:
-                    gdf_mr_4326 = gdf_mr_prep.set_crs("EPSG:32613", allow_override=True).to_crs("EPSG:4326")
-                elif str(gdf_mr_prep.crs) != "EPSG:4326":
-                    gdf_mr_4326 = gdf_mr_prep.to_crs("EPSG:4326")
-                else:
-                    gdf_mr_4326 = gdf_mr_prep
-            except Exception:
-                gdf_mr_4326 = gdf_mr_prep
-
-            for idx_m, r_m in gdf_mr_4326.iterrows():
-                fk_m = str(r_m["_fid_key"])
-                g_m = r_m.geometry
-                sec_m = str(r_m["Sector_comercial"]).strip() if "Sector_comercial" in r_m.index and pd.notna(r_m["Sector_comercial"]) else ""
-                wkt_m = g_m.wkt if (g_m is not None and not g_m.is_empty) else ""
-                pol_meta_map[fk_m] = {"sec_com": sec_m, "wkt_4326": wkt_m}
         else:
             base_map_lon = float(lon_c_val)
             base_map_lat = float(lat_c_val)
@@ -2922,11 +2917,11 @@ with tab_principal:
                             `</div>`;
                         L.circleMarker([lv.lat, lv.lon], {{
                             renderer: canvasRenderer,
-                            radius: 4.5,
-                            color: '#047857',
+                            radius: 5,
+                            color: '#065f46',
                             fillColor: '#10b981',
-                            fillOpacity: 0.95,
-                            weight: 1.5
+                            fillOpacity: 0.96,
+                            weight: 1.6
                         }}).bindPopup(popLev, {{ maxWidth: 290 }}).addTo(fgLevantamientos);
                     }});
 
@@ -2945,7 +2940,7 @@ with tab_principal:
                             renderer: canvasRenderer,
                             style: {{
                                 color: '#000000',
-                                weight: 1.5,
+                                weight: 1.6,
                                 opacity: 0.95,
                                 fillColor: '#000000',
                                 fillOpacity: 0.0
@@ -3166,10 +3161,33 @@ with tab_principal:
         "pol_line": THEME["pol_line"],
     }
 
-    def _pintar_dashboard_unico(modo_sel):
-        if "fid_poligono_sync" not in st.session_state:
-            st.session_state["fid_poligono_sync"] = ""
+    st.markdown(
+        """
+        <style>
+        div[data-testid="stTextInput"]:has(input[aria-label="fid_poligono_sync"]) {
+            position: fixed !important;
+            left: -9999px !important;
+            top: -9999px !important;
+            width: 1px !important;
+            height: 1px !important;
+            opacity: 0 !important;
+            pointer-events: none !important;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
 
+    if "fid_poligono_sync" not in st.session_state:
+        st.session_state["fid_poligono_sync"] = ""
+
+    st.text_input(
+        "fid_poligono_sync",
+        key="fid_poligono_sync",
+        label_visibility="collapsed",
+    )
+
+    def _pintar_dashboard_unico(modo_sel):
         fid_actual = str(st.session_state.get("fid_poligono_sync", "") or "").strip()
         lev_sel_items = []
         lotes_sel_items = []
@@ -3258,11 +3276,6 @@ with tab_principal:
                 st.markdown(
                     "<p class='section-title'>Mapa de Instalaciones (Externo vs MIAA)</p>",
                     unsafe_allow_html=True,
-                )
-                st.text_input(
-                    "fid_poligono_sync",
-                    key="fid_poligono_sync",
-                    label_visibility="collapsed",
                 )
                 _components_html(est["mapa_html"], height=540, scrolling=False)
 
