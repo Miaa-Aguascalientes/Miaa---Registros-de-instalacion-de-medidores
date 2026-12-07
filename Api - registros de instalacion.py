@@ -1865,122 +1865,6 @@ with tab_principal:
             return _wkt_lt.loads(s)
         return None
 
-    @st.cache_data(ttl=300, show_spinner=False)
-    def cargar_levantamientos_tabla_pg():
-        eng = _resolver_engine_pg_lotes()
-        if eng is None:
-            return gpd.GeoDataFrame()
-
-        sql_lev = (
-            'SELECT fid, "medidorId", serie, toma, domicilio, colonia, '
-            'latitud, longitud, "precisionGps", "ajusteManual", observaciones, '
-            '"usuarioNombre", "fechaRegistro", "fechaModificacion", activo, '
-            '"Predio_Viv", "Latitud", "Longitud", ST_AsText(geom) AS geom_wkt '
-            'FROM "Usuarios"."levantamientos"'
-        )
-        sql_lev_fb = (
-            'SELECT fid, "medidorId", serie, toma, domicilio, colonia, '
-            'latitud, longitud, "precisionGps", "ajusteManual", observaciones, '
-            '"usuarioNombre", "fechaRegistro", "fechaModificacion", activo, '
-            '"Predio_Viv", "Latitud", "Longitud", geom '
-            'FROM "Usuarios"."levantamientos"'
-        )
-
-        try:
-            with eng.connect() as conn:
-                try:
-                    df_l = pd.read_sql(_text_lt(sql_lev), conn)
-                    c_g = "geom_wkt"
-                except Exception:
-                    df_l = pd.read_sql(_text_lt(sql_lev_fb), conn)
-                    c_g = "geom"
-
-            if df_l is None or df_l.empty:
-                return gpd.GeoDataFrame()
-
-            geoms_out = []
-            for idx_r, row_r in df_l.iterrows():
-                g_obj = None
-                try:
-                    g_obj = _parsear_geom_valor(row_r.get(c_g))
-                except Exception:
-                    g_obj = None
-
-                if g_obj is None or getattr(g_obj, "is_empty", True):
-                    la_v = pd.to_numeric(row_r.get("latitud"), errors="coerce")
-                    lo_v = pd.to_numeric(row_r.get("longitud"), errors="coerce")
-                    if not (np.isfinite(la_v) and np.isfinite(lo_v)):
-                        la_v = pd.to_numeric(row_r.get("Latitud"), errors="coerce")
-                        lo_v = pd.to_numeric(row_r.get("Longitud"), errors="coerce")
-                    if np.isfinite(la_v) and np.isfinite(lo_v) and not (la_v == 0.0 and lo_v == 0.0):
-                        g_obj = _Point_lt(float(lo_v), float(la_v))
-                geoms_out.append(g_obj)
-
-            df_clean = df_l.drop(columns=[c for c in ["geom", "geom_wkt"] if c in df_l.columns]).copy()
-            gdf_l = gpd.GeoDataFrame(df_clean, geometry=geoms_out)
-            gdf_l = gdf_l[gdf_l.geometry.notna() & (~gdf_l.geometry.is_empty)].copy()
-            if not gdf_l.empty:
-                pts_0 = gdf_l.geometry.representative_point()
-                if abs(float(pts_0.x.iloc[0])) > 180 or abs(float(pts_0.y.iloc[0])) > 90:
-                    gdf_l = gdf_l.set_crs("EPSG:32613", allow_override=True).to_crs("EPSG:4326")
-                else:
-                    gdf_l = gdf_l.set_crs("EPSG:4326", allow_override=True)
-            return gdf_l
-        except Exception:
-            try:
-                gdf_fb = cargar_levantamientos_pg()
-                return gdf_fb if isinstance(gdf_fb, gpd.GeoDataFrame) else gpd.GeoDataFrame()
-            except Exception:
-                return gpd.GeoDataFrame()
-
-    @st.cache_data(ttl=300, show_spinner=False)
-    def cargar_lotes_pg():
-        eng = _resolver_engine_pg_lotes()
-        if eng is None:
-            return gpd.GeoDataFrame(), "No se encontró engine de PostgreSQL para \"Usuarios\".\"Predios_MR60ZLINK\"."
-
-        sql_exacto = (
-            'SELECT id, ST_AsText(geom) AS geom_wkt, fid, "CVE_CAT_OR", '
-            '"SHAPE_STAr", "NOM_ASEN", "TIPO", "NOMBRE_COM", "Sector", '
-            '"Distrito", "Col_atl", "MR", "Sector_comercial", "Orden_inst" '
-            'FROM "Usuarios"."Predios_MR60ZLINK" '
-            'WHERE geom IS NOT NULL'
-        )
-        sql_sin_st = (
-            'SELECT id, geom, fid, "CVE_CAT_OR", "SHAPE_STAr", "NOM_ASEN", '
-            '"TIPO", "NOMBRE_COM", "Sector", "Distrito", "Col_atl", "MR", '
-            '"Sector_comercial", "Orden_inst" '
-            'FROM "Usuarios"."Predios_MR60ZLINK" '
-            'WHERE geom IS NOT NULL'
-        )
-
-        try:
-            with eng.connect() as conn:
-                try:
-                    df_raw = pd.read_sql(_text_lt(sql_exacto), conn)
-                    col_g = "geom_wkt"
-                except Exception:
-                    df_raw = pd.read_sql(_text_lt(sql_sin_st), conn)
-                    col_g = "geom"
-
-            if df_raw is None or df_raw.empty:
-                return gpd.GeoDataFrame(), "\"Usuarios\".\"Predios_MR60ZLINK\" devolvió 0 filas."
-
-            geoms_parsed = [_parsear_geom_valor(v) for v in df_raw[col_g].tolist()]
-            df_clean = df_raw.drop(columns=[c for c in ["geom", "geom_wkt"] if c in df_raw.columns]).copy()
-            gdf_out = gpd.GeoDataFrame(df_clean, geometry=geoms_parsed, crs="EPSG:32613")
-            gdf_out = gdf_out[gdf_out.geometry.notna() & (~gdf_out.geometry.is_empty)].copy()
-            if gdf_out.empty:
-                return gpd.GeoDataFrame(), "No se pudo parsear ninguna geometría válida en Predios_MR60ZLINK."
-            return gdf_out, ""
-        except Exception as exc:
-            return gpd.GeoDataFrame(), str(exc)
-
-    gdf_levantamientos_src = cargar_levantamientos_tabla_pg()
-    gdf_lotes_src, err_lotes_msg = cargar_lotes_pg()
-    if err_lotes_msg and (gdf_lotes_src is None or gdf_lotes_src.empty):
-        st.caption(f"⚠️ Capa Lotes (\"Usuarios\".\"Predios_MR60ZLINK\"): {err_lotes_msg}")
-
     def _normalizar_predio_viv(val):
         if val is None or (isinstance(val, float) and pd.isna(val)):
             return ""
@@ -2015,73 +1899,6 @@ with tab_principal:
         except Exception:
             return False
 
-    @st.cache_data(show_spinner=False)
-    def _obtener_predios_levantados_con_coord(firma_lev_p, _gdf_lev_in):
-        validos = set()
-        if _gdf_lev_in is None or getattr(_gdf_lev_in, "empty", True):
-            return validos
-
-        col_pv = next(
-            (c for c in ["Predio_Viv", "predio_viv", "PREDIO_VIV"] if c in _gdf_lev_in.columns),
-            None,
-        )
-        if not col_pv:
-            return validos
-
-        n_rows = len(_gdf_lev_in)
-        mask_ok = np.zeros(n_rows, dtype=bool)
-
-        for c_lat, c_lon in [("latitud", "longitud"), ("Latitud", "Longitud")]:
-            if c_lat in _gdf_lev_in.columns and c_lon in _gdf_lev_in.columns:
-                la_arr = pd.to_numeric(_gdf_lev_in[c_lat], errors="coerce").to_numpy(dtype=np.float64)
-                lo_arr = pd.to_numeric(_gdf_lev_in[c_lon], errors="coerce").to_numpy(dtype=np.float64)
-                m_xy = (
-                    np.isfinite(la_arr)
-                    & np.isfinite(lo_arr)
-                    & ~((la_arr == 0.0) & (lo_arr == 0.0))
-                    & (
-                        ((np.abs(la_arr) <= 90.0) & (np.abs(lo_arr) <= 180.0))
-                        | ((np.abs(lo_arr) <= 90.0) & (np.abs(la_arr) <= 180.0))
-                        | ((np.abs(la_arr) > 180.0) | (np.abs(lo_arr) > 180.0))
-                    )
-                )
-                mask_ok |= m_xy
-
-        geom_col = None
-        if isinstance(_gdf_lev_in, gpd.GeoDataFrame):
-            if "geom" in _gdf_lev_in.columns:
-                geom_col = "geom"
-            elif _gdf_lev_in.geometry.name in _gdf_lev_in.columns:
-                geom_col = _gdf_lev_in.geometry.name
-
-        if geom_col is not None and not np.all(mask_ok):
-            geoms_arr = _gdf_lev_in[geom_col].to_numpy()
-            for i in np.flatnonzero(~mask_ok):
-                g_val = geoms_arr[i]
-                if g_val is not None and not getattr(g_val, "is_empty", True):
-                    try:
-                        pt_g = g_val.representative_point()
-                        if _coord_valida(pt_g.y, pt_g.x):
-                            mask_ok[i] = True
-                    except Exception:
-                        pass
-
-        pv_series = _gdf_lev_in.loc[mask_ok, col_pv].dropna()
-        for raw_v in pv_series.tolist():
-            norm_v = _normalizar_predio_viv(raw_v)
-            if norm_v:
-                validos.add(norm_v)
-
-        return validos
-
-    def _formato_badge_conteo(n):
-        n_int = int(n)
-        if n_int >= 1000:
-            val_k = round(n_int / 1000.0, 1)
-            txt_k = f"{val_k:.1f}".rstrip("0").rstrip(".")
-            return f"{txt_k}k"
-        return f"{n_int:,}"
-
     def _extraer_fid_prop(props):
         if not isinstance(props, dict):
             return None
@@ -2107,65 +1924,185 @@ with tab_principal:
             pass
         return _re_lt.sub(r"\s+", " ", s)
 
-    @st.cache_data(show_spinner=False)
-    def _preparar_gdf_wgs84(firma_g, _gdf_in, geom_col_name="geometry", filtrar_coord_validas=False):
-        if _gdf_in is None or getattr(_gdf_in, "empty", True):
-            return None
-        if not isinstance(_gdf_in, gpd.GeoDataFrame):
-            return None
-        g_tmp = _gdf_in.copy()
-        if geom_col_name in g_tmp.columns and g_tmp.geometry.name != geom_col_name:
-            g_tmp = g_tmp.set_geometry(geom_col_name)
-        g_tmp = g_tmp[g_tmp.geometry.notna() & (~g_tmp.geometry.is_empty)].copy()
-        if g_tmp.empty:
-            return None
+    def _formato_badge_conteo(n):
+        n_int = int(n)
+        if n_int >= 1000:
+            val_k = round(n_int / 1000.0, 1)
+            txt_k = f"{val_k:.1f}".rstrip("0").rstrip(".")
+            return f"{txt_k}k"
+        return f"{n_int:,}"
+
+    @st.cache_data(ttl=300, show_spinner=False)
+    def _obtener_predios_levantados_set():
+        eng = _resolver_engine_pg_lotes()
+        validos = set()
+        if eng is None:
+            return validos
+        sql_pv = (
+            'SELECT DISTINCT "Predio_Viv" '
+            'FROM "Usuarios"."levantamientos" '
+            'WHERE "Predio_Viv" IS NOT NULL '
+            'AND ((latitud IS NOT NULL AND longitud IS NOT NULL AND NOT (latitud = 0 AND longitud = 0)) '
+            'OR ("Latitud" IS NOT NULL AND "Longitud" IS NOT NULL AND NOT ("Latitud" = 0 AND "Longitud" = 0)) '
+            'OR geom IS NOT NULL)'
+        )
+        try:
+            with eng.connect() as conn:
+                df_pv = pd.read_sql(_text_lt(sql_pv), conn)
+            if df_pv is not None and not df_pv.empty and "Predio_Viv" in df_pv.columns:
+                for raw_v in df_pv["Predio_Viv"].dropna().tolist():
+                    nv = _normalizar_predio_viv(raw_v)
+                    if nv:
+                        validos.add(nv)
+        except Exception:
+            pass
+        return validos
+
+    @st.cache_data(ttl=300, show_spinner=False)
+    def cargar_detalle_poligono_pg(fid_pol_str, sec_com_pol_str, wkt_pol_4326):
+        lev_items = []
+        lotes_items = []
+        if not fid_pol_str:
+            return lev_items, lotes_items
+
+        eng = _resolver_engine_pg_lotes()
+        if eng is None:
+            return lev_items, lotes_items
 
         try:
-            g_tmp["geometry"] = g_tmp.geometry.buffer(0)
-            g_tmp = g_tmp[g_tmp.geometry.notna() & (~g_tmp.geometry.is_empty)].copy()
+            poly_4326 = _wkt_lt.loads(wkt_pol_4326) if wkt_pol_4326 else None
+        except Exception:
+            poly_4326 = None
+
+        if poly_4326 is None or poly_4326.is_empty:
+            return lev_items, lotes_items
+
+        poly_32613 = None
+        try:
+            gs_4326 = gpd.GeoSeries([poly_4326], crs="EPSG:4326").to_crs("EPSG:32613")
+            poly_32613 = gs_4326.iloc[0]
+        except Exception:
+            poly_32613 = None
+
+        try:
+            with eng.connect() as conn:
+                wkt_32613_txt = poly_32613.wkt if poly_32613 is not None else None
+                sql_lev_spatial = None
+                params_lev = {}
+
+                if wkt_32613_txt:
+                    sql_lev_spatial = (
+                        'SELECT fid, "medidorId", serie, domicilio, colonia, '
+                        'latitud, longitud, "usuarioNombre", "fechaRegistro", '
+                        '"Predio_Viv", "Latitud", "Longitud", ST_AsText(geom) AS geom_wkt '
+                        'FROM "Usuarios"."levantamientos" '
+                        'WHERE geom IS NOT NULL '
+                        'AND ST_Intersects(geom, ST_GeomFromText(:wkt_poly, 32613))'
+                    )
+                    params_lev = {"wkt_poly": wkt_32613_txt}
+
+                df_lev_p = pd.DataFrame()
+                if sql_lev_spatial:
+                    try:
+                        df_lev_p = pd.read_sql(_text_lt(sql_lev_spatial), conn, params=params_lev)
+                    except Exception:
+                        df_lev_p = pd.DataFrame()
+
+                if df_lev_p.empty:
+                    minx, miny, maxx, maxy = poly_4326.bounds
+                    sql_lev_bbox = (
+                        'SELECT fid, "medidorId", serie, domicilio, colonia, '
+                        'latitud, longitud, "usuarioNombre", "fechaRegistro", '
+                        '"Predio_Viv", "Latitud", "Longitud", ST_AsText(geom) AS geom_wkt '
+                        'FROM "Usuarios"."levantamientos" '
+                        'WHERE ((latitud BETWEEN :miny AND :maxy AND longitud BETWEEN :minx AND :maxx) '
+                        'OR ("Latitud" BETWEEN :miny AND :maxy AND "Longitud" BETWEEN :minx AND :maxx))'
+                    )
+                    try:
+                        df_lev_p = pd.read_sql(
+                            _text_lt(sql_lev_bbox),
+                            conn,
+                            params={"minx": float(minx), "maxx": float(maxx), "miny": float(miny), "maxy": float(maxy)},
+                        )
+                    except Exception:
+                        df_lev_p = pd.DataFrame()
+
+                if not df_lev_p.empty:
+                    for _, r_lv in df_lev_p.iterrows():
+                        la_v = pd.to_numeric(r_lv.get("latitud"), errors="coerce")
+                        lo_v = pd.to_numeric(r_lv.get("longitud"), errors="coerce")
+                        if not (np.isfinite(la_v) and np.isfinite(lo_v)) or (la_v == 0.0 and lo_v == 0.0):
+                            la_v = pd.to_numeric(r_lv.get("Latitud"), errors="coerce")
+                            lo_v = pd.to_numeric(r_lv.get("Longitud"), errors="coerce")
+                        if (not (np.isfinite(la_v) and np.isfinite(lo_v)) or (la_v == 0.0 and lo_v == 0.0)) and r_lv.get("geom_wkt"):
+                            g_tmp = _parsear_geom_valor(r_lv.get("geom_wkt"))
+                            if g_tmp is not None and not g_tmp.is_empty:
+                                try:
+                                    gs_pt = gpd.GeoSeries([g_tmp.representative_point()], crs="EPSG:32613").to_crs("EPSG:4326")
+                                    lo_v = float(gs_pt.x.iloc[0])
+                                    la_v = float(gs_pt.y.iloc[0])
+                                except Exception:
+                                    pass
+                        if not (np.isfinite(la_v) and np.isfinite(lo_v)) or (la_v == 0.0 and lo_v == 0.0):
+                            continue
+                        pt_chk = _Point_lt(float(lo_v), float(la_v))
+                        if not poly_4326.buffer(0.00005).intersects(pt_chk):
+                            continue
+                        lev_items.append({
+                            "lat": float(la_v),
+                            "lon": float(lo_v),
+                            "predio": "" if pd.isna(r_lv.get("Predio_Viv")) else str(r_lv.get("Predio_Viv")),
+                            "serie": "" if pd.isna(r_lv.get("serie")) else str(r_lv.get("serie")),
+                            "medidor_id": "" if pd.isna(r_lv.get("medidorId")) else str(r_lv.get("medidorId")),
+                            "usuario": "" if pd.isna(r_lv.get("usuarioNombre")) else str(r_lv.get("usuarioNombre")),
+                            "fecha": "" if pd.isna(r_lv.get("fechaRegistro")) else str(r_lv.get("fechaRegistro")),
+                        })
+
+                df_lt_p = pd.DataFrame()
+                if wkt_32613_txt:
+                    sql_lt_spatial = (
+                        'SELECT ST_AsText(geom) AS geom_wkt, "NOMBRE_COM", "Sector", "Distrito", "Sector_comercial" '
+                        'FROM "Usuarios"."Predios_MR60ZLINK" '
+                        'WHERE geom IS NOT NULL '
+                        'AND ST_Intersects(geom, ST_GeomFromText(:wkt_poly, 32613))'
+                    )
+                    try:
+                        df_lt_p = pd.read_sql(_text_lt(sql_lt_spatial), conn, params={"wkt_poly": wkt_32613_txt})
+                    except Exception:
+                        df_lt_p = pd.DataFrame()
+
+                if df_lt_p.empty and sec_com_pol_str:
+                    sql_lt_sec = (
+                        'SELECT ST_AsText(geom) AS geom_wkt, "NOMBRE_COM", "Sector", "Distrito", "Sector_comercial" '
+                        'FROM "Usuarios"."Predios_MR60ZLINK" '
+                        'WHERE geom IS NOT NULL '
+                        'AND UPPER(TRIM("Sector_comercial"::text)) = :sec_com'
+                    )
+                    try:
+                        df_lt_p = pd.read_sql(_text_lt(sql_lt_sec), conn, params={"sec_com": str(sec_com_pol_str).strip().upper()})
+                    except Exception:
+                        df_lt_p = pd.DataFrame()
+
+                if not df_lt_p.empty:
+                    geoms_lt = [_parsear_geom_valor(v) for v in df_lt_p["geom_wkt"].tolist()]
+                    valid_idx = [i for i, g in enumerate(geoms_lt) if g is not None and not g.is_empty]
+                    if valid_idx:
+                        sub_df = df_lt_p.iloc[valid_idx].reset_index(drop=True)
+                        sub_gs = gpd.GeoSeries([geoms_lt[i] for i in valid_idx], crs="EPSG:32613").to_crs("EPSG:4326")
+                        for idx_g, geom_4326 in enumerate(sub_gs):
+                            if geom_4326 is None or geom_4326.is_empty:
+                                continue
+                            r_lt = sub_df.iloc[idx_g]
+                            lotes_items.append({
+                                "geojson": _geom_mapping(geom_4326),
+                                "nombre_com": "" if pd.isna(r_lt.get("NOMBRE_COM")) else str(r_lt.get("NOMBRE_COM")),
+                                "sector": "" if pd.isna(r_lt.get("Sector")) else str(r_lt.get("Sector")),
+                                "distrito": "" if pd.isna(r_lt.get("Distrito")) else str(r_lt.get("Distrito")),
+                            })
         except Exception:
             pass
 
-        if g_tmp.empty:
-            return None
-
-        if g_tmp.crs is None:
-            try:
-                b0 = g_tmp.total_bounds
-                if abs(float(b0[0])) > 180 or abs(float(b0[1])) > 90:
-                    g_tmp = g_tmp.set_crs("EPSG:32613", allow_override=True).to_crs("EPSG:4326")
-                else:
-                    g_tmp = g_tmp.set_crs("EPSG:4326", allow_override=True)
-            except Exception:
-                g_tmp = g_tmp.set_crs("EPSG:4326", allow_override=True)
-        elif str(g_tmp.crs) != "EPSG:4326":
-            g_tmp = g_tmp.to_crs("EPSG:4326")
-
-        if filtrar_coord_validas and not g_tmp.empty:
-            pts_rep = g_tmp.geometry.representative_point()
-            px = pts_rep.x.to_numpy(dtype=np.float64)
-            py = pts_rep.y.to_numpy(dtype=np.float64)
-            mask_valid = (
-                np.isfinite(px)
-                & np.isfinite(py)
-                & ~((px == 0.0) & (py == 0.0))
-                & (py >= -90.0)
-                & (py <= 90.0)
-                & (px >= -180.0)
-                & (px <= 180.0)
-            )
-            g_tmp = g_tmp.iloc[mask_valid].copy()
-
-        if g_tmp.empty:
-            return None
-
-        cols_drop = [
-            c for c in g_tmp.columns
-            if c != g_tmp.geometry.name and pd.api.types.is_datetime64_any_dtype(g_tmp[c])
-        ]
-        if cols_drop:
-            g_tmp = g_tmp.drop(columns=cols_drop)
-        return g_tmp
+        return lev_items, lotes_items
 
     @st.cache_data(show_spinner=False)
     def _precalcular_modo_dashboard(
@@ -2174,19 +2111,18 @@ with tab_principal:
         firma_metas,
         firma_mr,
         firma_col,
-        firma_lev,
-        firma_lotes,
         es_oscuro_flag,
         azul_texto_val,
         meta_tot_val,
         lat_c_val,
         lon_c_val,
+        fid_sel_val,
+        lev_sel_json_str,
+        lotes_sel_json_str,
         _df_filt,
         _df_metas_filt,
         _gdf_mr,
         _gdf_col,
-        _gdf_lev,
-        _gdf_lotes,
         _theme_snap,
     ):
         colores_pol_paleta = [
@@ -2196,16 +2132,12 @@ with tab_principal:
             "#0ea5e9", "#d946ef", "#eab308", "#16a34a", "#2563eb",
         ]
 
-        predios_levantados_set = _obtener_predios_levantados_con_coord(firma_lev, _gdf_lev)
-        geom_col_lev = _gdf_lev.geometry.name if (_gdf_lev is not None and isinstance(_gdf_lev, gpd.GeoDataFrame)) else "geometry"
-        gdf_lev_wgs = _preparar_gdf_wgs84(
-            firma_lev, _gdf_lev, geom_col_name=geom_col_lev, filtrar_coord_validas=True
-        )
-        gdf_lotes_wgs = _preparar_gdf_wgs84(
-            firma_lotes, _gdf_lotes, geom_col_name="geometry", filtrar_coord_validas=True
-        )
+        predios_levantados_set = _obtener_predios_levantados_set()
+        lev_sel_list = _json.loads(lev_sel_json_str) if lev_sel_json_str else []
+        lotes_sel_list = _json.loads(lotes_sel_json_str) if lotes_sel_json_str else []
 
         gdf_mr_prep = None
+        pol_meta_map = {}
         if _gdf_mr is not None and not _gdf_mr.empty:
             gdf_mr_prep = _gdf_mr.copy()
             gdf_mr_prep["_fid_key"] = [
@@ -2215,103 +2147,26 @@ with tab_principal:
             bounds_mr = gdf_mr_prep.total_bounds
             base_map_lon = float((bounds_mr[0] + bounds_mr[2]) / 2.0)
             base_map_lat = float((bounds_mr[1] + bounds_mr[3]) / 2.0)
+
+            try:
+                if gdf_mr_prep.crs is None:
+                    gdf_mr_4326 = gdf_mr_prep.set_crs("EPSG:32613", allow_override=True).to_crs("EPSG:4326")
+                elif str(gdf_mr_prep.crs) != "EPSG:4326":
+                    gdf_mr_4326 = gdf_mr_prep.to_crs("EPSG:4326")
+                else:
+                    gdf_mr_4326 = gdf_mr_prep
+            except Exception:
+                gdf_mr_4326 = gdf_mr_prep
+
+            for idx_m, r_m in gdf_mr_4326.iterrows():
+                fk_m = str(r_m["_fid_key"])
+                g_m = r_m.geometry
+                sec_m = str(r_m["Sector_comercial"]).strip() if "Sector_comercial" in r_m.index and pd.notna(r_m["Sector_comercial"]) else ""
+                wkt_m = g_m.wkt if (g_m is not None and not g_m.is_empty) else ""
+                pol_meta_map[fk_m] = {"sec_com": sec_m, "wkt_4326": wkt_m}
         else:
             base_map_lon = float(lon_c_val)
             base_map_lat = float(lat_c_val)
-
-        lev_por_pol = {}
-        if gdf_mr_prep is not None and not gdf_mr_prep.empty and gdf_lev_wgs is not None and not gdf_lev_wgs.empty:
-            gdf_lev_pts = gdf_lev_wgs.copy()
-            gdf_lev_pts["geometry"] = gdf_lev_pts.geometry.representative_point()
-            joined_lev = gpd.sjoin(
-                gdf_lev_pts,
-                gdf_mr_prep[["_fid_key", "geometry"]],
-                how="inner",
-                predicate="intersects",
-            )
-            if not joined_lev.empty:
-                c_pv_l = next((c for c in ["Predio_Viv", "predio_viv", "PREDIO_VIV"] if c in gdf_lev_wgs.columns), None)
-                c_sr_l = next((c for c in ["serie", "serieMedidor"] if c in gdf_lev_wgs.columns), None)
-                for fk_l, grp_l in joined_lev.groupby("_fid_key"):
-                    idx_u = grp_l.index.unique()
-                    sub_l = gdf_lev_wgs.loc[idx_u]
-                    pts_l = gdf_lev_pts.loc[idx_u].geometry
-                    lats_l = pts_l.y.to_numpy(dtype=np.float64)
-                    lons_l = pts_l.x.to_numpy(dtype=np.float64)
-                    pv_arr = sub_l[c_pv_l].fillna("").astype(str).to_numpy() if c_pv_l else np.full(len(idx_u), "")
-                    sr_arr = sub_l[c_sr_l].fillna("").astype(str).to_numpy() if c_sr_l else np.full(len(idx_u), "")
-                    mid_arr = sub_l["medidorId"].fillna("").astype(str).to_numpy() if "medidorId" in sub_l.columns else np.full(len(idx_u), "")
-                    usu_arr = sub_l["usuarioNombre"].fillna("").astype(str).to_numpy() if "usuarioNombre" in sub_l.columns else np.full(len(idx_u), "")
-                    fec_arr = sub_l["fechaRegistro"].fillna("").astype(str).to_numpy() if "fechaRegistro" in sub_l.columns else np.full(len(idx_u), "")
-
-                    lev_por_pol[str(fk_l)] = [
-                        {
-                            "lat": float(lats_l[k]),
-                            "lon": float(lons_l[k]),
-                            "predio": str(pv_arr[k]),
-                            "serie": str(sr_arr[k]),
-                            "medidor_id": str(mid_arr[k]),
-                            "usuario": str(usu_arr[k]),
-                            "fecha": str(fec_arr[k]),
-                        }
-                        for k in range(len(idx_u))
-                    ]
-
-        lotes_por_pol = {}
-        if gdf_mr_prep is not None and not gdf_mr_prep.empty and gdf_lotes_wgs is not None and not gdf_lotes_wgs.empty:
-            n_lt = len(gdf_lotes_wgs)
-            geoms_lt_all = gdf_lotes_wgs.geometry.to_numpy()
-            nom_com_arr = gdf_lotes_wgs["NOMBRE_COM"].fillna("").astype(str).to_numpy() if "NOMBRE_COM" in gdf_lotes_wgs.columns else np.full(n_lt, "")
-            sec_num_lt_arr = gdf_lotes_wgs["Sector"].fillna("").astype(str).to_numpy() if "Sector" in gdf_lotes_wgs.columns else np.full(n_lt, "")
-            dist_lt_arr = gdf_lotes_wgs["Distrito"].fillna("").astype(str).to_numpy() if "Distrito" in gdf_lotes_wgs.columns else np.full(n_lt, "")
-            sec_lt_arr = (
-                gdf_lotes_wgs["Sector_comercial"].fillna("").astype(str).map(_norm_sec_com).to_numpy()
-                if "Sector_comercial" in gdf_lotes_wgs.columns
-                else np.full(n_lt, "")
-            )
-
-            def _item_lote(pos_i):
-                return {
-                    "geojson": _geom_mapping(geoms_lt_all[pos_i]),
-                    "nombre_com": str(nom_com_arr[pos_i]),
-                    "sector": str(sec_num_lt_arr[pos_i]),
-                    "distrito": str(dist_lt_arr[pos_i]),
-                }
-
-            pos_by_sec = {}
-            for pos_i, s_k in enumerate(sec_lt_arr):
-                if s_k:
-                    pos_by_sec.setdefault(s_k, []).append(pos_i)
-
-            for _, r_p in gdf_mr_prep.iterrows():
-                fk_p = str(r_p["_fid_key"])
-                sec_p_norm = _norm_sec_com(r_p["Sector_comercial"]) if "Sector_comercial" in r_p.index else ""
-                if sec_p_norm and sec_p_norm in pos_by_sec:
-                    lotes_por_pol[fk_p] = [_item_lote(i_pos) for i_pos in pos_by_sec[sec_p_norm]]
-
-            if len(lotes_por_pol) < len(gdf_mr_prep):
-                try:
-                    gdf_lotes_rep = gdf_lotes_wgs.copy()
-                    gdf_lotes_rep["geometry"] = gdf_lotes_rep.geometry.representative_point()
-                    joined_lotes = gpd.sjoin(
-                        gdf_lotes_rep,
-                        gdf_mr_prep[["_fid_key", "geometry"]],
-                        how="inner",
-                        predicate="intersects",
-                    )
-                    if not joined_lotes.empty:
-                        pos_lookup = {idx_val: pos_k for pos_k, idx_val in enumerate(gdf_lotes_rep.index)}
-                        for fk_lt, grp_lt in joined_lotes.groupby("_fid_key"):
-                            fk_s = str(fk_lt)
-                            if fk_s not in lotes_por_pol or not lotes_por_pol[fk_s]:
-                                pos_list = [
-                                    pos_lookup[idx_val]
-                                    for idx_val in grp_lt.index.unique()
-                                    if idx_val in pos_lookup
-                                ]
-                                lotes_por_pol[fk_s] = [_item_lote(p_i) for p_i in pos_list]
-                except Exception:
-                    pass
 
         col_geojson_str = (
             _gdf_col.to_json()
@@ -2574,10 +2429,8 @@ with tab_principal:
                     continue
                 fk_p = str(r_p["_fid_key"])
                 pts_p = pts_por_pol.get(fk_p, [])
-                lev_p = lev_por_pol.get(fk_p, [])
-                lotes_p = lotes_por_pol.get(fk_p, [])
                 cant_p = len(pts_p)
-                if cant_p <= 0 and len(lev_p) <= 0 and len(lotes_p) <= 0:
+                if cant_p <= 0:
                     continue
                 pt_rep = geom_p.representative_point()
                 pol_js.append({
@@ -2589,8 +2442,6 @@ with tab_principal:
                     "badge": _formato_badge_conteo(cant_p),
                     "color": colores_pol_paleta[i_p % len(colores_pol_paleta)],
                     "puntos": pts_p,
-                    "levantamientos": lev_p,
-                    "lotes": lotes_p,
                 })
         else:
             gdf_geojson_str = "null"
@@ -2844,13 +2695,14 @@ with tab_principal:
                 const polGeojson = {gdf_geojson_str};
                 const colGeojson = {col_geojson_str};
                 const poligonosData = {_json.dumps(pol_js)};
+                const fidSeleccionado = {_json.dumps(fid_sel_val)};
+                const levSeleccionado = {_json.dumps(lev_sel_list)};
+                const lotesSeleccionado = {_json.dumps(lotes_sel_list)};
 
                 const polLayerMap = {{}};
                 const polPopupMap = {{}};
                 const ptsExtLayerMap = {{}};
                 const ptsMiaaLayerMap = {{}};
-                const levLayerMap = {{}};
-                const lotesLayerMap = {{}};
                 const badgeElMap = {{}};
                 let activoFid = null;
 
@@ -3003,8 +2855,6 @@ with tab_principal:
                 poligonosData.forEach(function(p) {{
                     const grpExt = L.layerGroup();
                     const grpMiaa = L.layerGroup();
-                    const grpLev = L.layerGroup();
-                    const grpLotes = L.layerGroup();
 
                     (p.puntos || []).forEach(function(pt) {{
                         const colorEstado = pt.levantado ? '#16a34a' : '#ef4444';
@@ -3033,7 +2883,29 @@ with tab_principal:
                         else cm.addTo(grpMiaa);
                     }});
 
-                    (p.levantamientos || []).forEach(function(lv) {{
+                    ptsExtLayerMap[p.fid] = grpExt;
+                    ptsMiaaLayerMap[p.fid] = grpMiaa;
+
+                    const icon = L.divIcon({{
+                        className: '',
+                        html: `<div id="badge_${{p.fid}}" class="pol-badge-circle">${{p.badge}}</div>`,
+                        iconSize: [0, 0],
+                        iconAnchor: [0, 0]
+                    }});
+
+                    const mk = L.marker([p.lat, p.lon], {{ icon: icon, zIndexOffset: 500 }}).addTo(fgBadges);
+                    mk.on('click', function(e) {{
+                        L.DomEvent.stopPropagation(e);
+                        togglePoligono(p.fid, null, false);
+                    }});
+                }});
+
+                function cargarDetalleSeleccionadoEnCapas(fidTarget) {{
+                    fgLevantamientos.clearLayers();
+                    fgLotes.clearLayers();
+                    if (!fidTarget || String(fidTarget) !== String(fidSeleccionado)) return;
+
+                    (levSeleccionado || []).forEach(function(lv) {{
                         const predV = lv.predio || 'N/D';
                         const serV = lv.serie || 'N/D';
                         const medIdV = lv.medidor_id || 'N/D';
@@ -3055,10 +2927,10 @@ with tab_principal:
                             fillColor: '#10b981',
                             fillOpacity: 0.95,
                             weight: 1.5
-                        }}).bindPopup(popLev, {{ maxWidth: 290 }}).addTo(grpLev);
+                        }}).bindPopup(popLev, {{ maxWidth: 290 }}).addTo(fgLevantamientos);
                     }});
 
-                    (p.lotes || []).forEach(function(lt) {{
+                    (lotesSeleccionado || []).forEach(function(lt) {{
                         if (!lt.geojson) return;
                         const nomComLt = lt.nombre_com || 'N/D';
                         const secLt = lt.sector || 'N/D';
@@ -3078,52 +2950,48 @@ with tab_principal:
                                 fillColor: '#000000',
                                 fillOpacity: 0.0
                             }}
-                        }}).bindPopup(popLt, {{ maxWidth: 260 }}).addTo(grpLotes);
+                        }}).bindPopup(popLt, {{ maxWidth: 260 }}).addTo(fgLotes);
                     }});
+                }}
 
-                    ptsExtLayerMap[p.fid] = grpExt;
-                    ptsMiaaLayerMap[p.fid] = grpMiaa;
-                    levLayerMap[p.fid] = grpLev;
-                    lotesLayerMap[p.fid] = grpLotes;
-
-                    const icon = L.divIcon({{
-                        className: '',
-                        html: `<div id="badge_${{p.fid}}" class="pol-badge-circle">${{p.badge}}</div>`,
-                        iconSize: [0, 0],
-                        iconAnchor: [0, 0]
-                    }});
-
-                    const mk = L.marker([p.lat, p.lon], {{ icon: icon, zIndexOffset: 500 }}).addTo(fgBadges);
-                    mk.on('click', function(e) {{
-                        L.DomEvent.stopPropagation(e);
-                        togglePoligono(p.fid, null, false);
-                    }});
-                }});
+                function notificarFidStreamlit(fidVal) {{
+                    try {{
+                        const pDoc = window.parent.document;
+                        const inputs = pDoc.querySelectorAll('input[aria-label="fid_poligono_sync"]');
+                        if (inputs && inputs.length > 0) {{
+                            const inp = inputs[0];
+                            const nativeSetter = Object.getOwnPropertyDescriptor(window.parent.HTMLInputElement.prototype, 'value').set;
+                            nativeSetter.call(inp, fidVal ? String(fidVal) : '');
+                            inp.dispatchEvent(new Event('input', {{ bubbles: true }}));
+                            inp.dispatchEvent(new Event('change', {{ bubbles: true }}));
+                        }}
+                    }} catch (e) {{}}
+                }}
 
                 setTimeout(function() {{
                     poligonosData.forEach(function(p) {{
                         const el = document.getElementById('badge_' + p.fid);
                         if (el) badgeElMap[p.fid] = el;
                     }});
+                    if (fidSeleccionado) {{
+                        activoFid = String(fidSeleccionado);
+                        renderPuntosActivos(activoFid);
+                        cargarDetalleSeleccionadoEnCapas(activoFid);
+                        if (badgeElMap[activoFid]) badgeElMap[activoFid].classList.add('pol-badge-active');
+                        if (polLayerMap[activoFid]) polLayerMap[activoFid].setStyle({{ weight: 3, fillOpacity: 0.42 }});
+                        document.getElementById('btnResetPts').style.display = 'block';
+                    }}
                 }}, 50);
 
                 function renderPuntosActivos(fid) {{
                     fgExtActivo.clearLayers();
                     fgMiaaActivo.clearLayers();
-                    fgLevantamientos.clearLayers();
-                    fgLotes.clearLayers();
                     if (!fid) return;
                     if (ptsExtLayerMap[fid]) {{
                         ptsExtLayerMap[fid].eachLayer(function(l) {{ fgExtActivo.addLayer(l); }});
                     }}
                     if (ptsMiaaLayerMap[fid]) {{
                         ptsMiaaLayerMap[fid].eachLayer(function(l) {{ fgMiaaActivo.addLayer(l); }});
-                    }}
-                    if (levLayerMap[fid]) {{
-                        levLayerMap[fid].eachLayer(function(l) {{ fgLevantamientos.addLayer(l); }});
-                    }}
-                    if (lotesLayerMap[fid]) {{
-                        lotesLayerMap[fid].eachLayer(function(l) {{ fgLotes.addLayer(l); }});
                     }}
                 }}
 
@@ -3133,10 +3001,10 @@ with tab_principal:
                         if (polLayerMap[activoFid]) polLayerMap[activoFid].setStyle({{ weight: 1.6, fillOpacity: 0.24 }});
                         activoFid = null;
                     }}
-                    fgExtActivo.clearLayers();
-                    fgMiaaActivo.clearLayers();
                     fgLevantamientos.clearLayers();
                     fgLotes.clearLayers();
+                    fgExtActivo.clearLayers();
+                    fgMiaaActivo.clearLayers();
                     poligonosData.forEach(function(p) {{
                         if (ptsExtLayerMap[p.fid]) {{
                             ptsExtLayerMap[p.fid].eachLayer(function(l) {{ fgExtActivo.addLayer(l); }});
@@ -3160,28 +3028,33 @@ with tab_principal:
                     if (!fid || activoFid === fid) {{
                         activoFid = null;
                         renderPuntosActivos(null);
+                        fgLevantamientos.clearLayers();
+                        fgLotes.clearLayers();
                         map.closePopup();
                         document.getElementById('btnResetPts').style.display = 'none';
+                        notificarFidStreamlit('');
                         return;
                     }}
 
-                    activoFid = fid;
-                    renderPuntosActivos(fid);
-                    if (badgeElMap[fid]) badgeElMap[fid].classList.add('pol-badge-active');
-                    if (polLayerMap[fid]) {{
-                        polLayerMap[fid].setStyle({{ weight: 3, fillOpacity: 0.42 }});
-                        if (polPopupMap[fid] && latlngPos) {{
+                    activoFid = String(fid);
+                    renderPuntosActivos(activoFid);
+                    cargarDetalleSeleccionadoEnCapas(activoFid);
+                    if (badgeElMap[activoFid]) badgeElMap[activoFid].classList.add('pol-badge-active');
+                    if (polLayerMap[activoFid]) {{
+                        polLayerMap[activoFid].setStyle({{ weight: 3, fillOpacity: 0.42 }});
+                        if (polPopupMap[activoFid] && latlngPos) {{
                             if (openPopupManual) {{
                                 L.popup({{ maxWidth: 310 }})
                                     .setLatLng(latlngPos)
-                                    .setContent(polPopupMap[fid])
+                                    .setContent(polPopupMap[activoFid])
                                     .openOn(map);
                             }} else {{
-                                polLayerMap[fid].openPopup(latlngPos);
+                                polLayerMap[activoFid].openPopup(latlngPos);
                             }}
                         }}
                     }}
                     document.getElementById('btnResetPts').style.display = 'block';
+                    notificarFidStreamlit(activoFid);
                 }}
 
                 L.control.layers(
@@ -3263,8 +3136,25 @@ with tab_principal:
     firma_metas_str = _hash_df_ligero(df_metas_filtrado)
     firma_mr_str = _hash_df_ligero(gdf_poligonos_mr)
     firma_col_str = _hash_df_ligero(gdf_colonias)
-    firma_lev_str = _hash_df_ligero(gdf_levantamientos_src)
-    firma_lotes_str = _hash_df_ligero(gdf_lotes_src)
+
+    pol_lookup_map = {}
+    if gdf_poligonos_mr is not None and not gdf_poligonos_mr.empty:
+        try:
+            if gdf_poligonos_mr.crs is None:
+                gdf_mr_tmp = gdf_poligonos_mr.set_crs("EPSG:32613", allow_override=True).to_crs("EPSG:4326")
+            elif str(gdf_poligonos_mr.crs) != "EPSG:4326":
+                gdf_mr_tmp = gdf_poligonos_mr.to_crs("EPSG:4326")
+            else:
+                gdf_mr_tmp = gdf_poligonos_mr
+        except Exception:
+            gdf_mr_tmp = gdf_poligonos_mr
+
+        for idx_r, row_r in gdf_mr_tmp.iterrows():
+            fk_r = _extraer_fid_prop(row_r) or str(idx_r)
+            sec_r = str(row_r["Sector_comercial"]).strip() if "Sector_comercial" in row_r.index and pd.notna(row_r["Sector_comercial"]) else ""
+            g_r = row_r.geometry
+            wkt_r = g_r.wkt if (g_r is not None and not g_r.is_empty) else ""
+            pol_lookup_map[str(fk_r)] = {"sec_com": sec_r, "wkt_4326": wkt_r}
 
     theme_snapshot = {
         "card_bg": THEME["card_bg"],
@@ -3277,25 +3167,38 @@ with tab_principal:
     }
 
     def _pintar_dashboard_unico(modo_sel):
+        if "fid_poligono_sync" not in st.session_state:
+            st.session_state["fid_poligono_sync"] = ""
+
+        fid_actual = str(st.session_state.get("fid_poligono_sync", "") or "").strip()
+        lev_sel_items = []
+        lotes_sel_items = []
+        if fid_actual and fid_actual in pol_lookup_map:
+            meta_p = pol_lookup_map[fid_actual]
+            lev_sel_items, lotes_sel_items = cargar_detalle_poligono_pg(
+                fid_actual,
+                meta_p["sec_com"],
+                meta_p["wkt_4326"],
+            )
+
         est = _precalcular_modo_dashboard(
             modo_sel,
             firma_df_str,
             firma_metas_str,
             firma_mr_str,
             firma_col_str,
-            firma_lev_str,
-            firma_lotes_str,
             ES_OSCURO,
             AZUL_TEXTO,
             meta_total,
             lat_centro,
             lon_centro,
+            fid_actual,
+            _json.dumps(lev_sel_items),
+            _json.dumps(lotes_sel_items),
             df_filtrado,
             df_metas_filtrado,
             gdf_poligonos_mr,
             gdf_colonias,
-            gdf_levantamientos_src,
-            gdf_lotes_src,
             theme_snapshot,
         )
 
@@ -3355,6 +3258,11 @@ with tab_principal:
                 st.markdown(
                     "<p class='section-title'>Mapa de Instalaciones (Externo vs MIAA)</p>",
                     unsafe_allow_html=True,
+                )
+                st.text_input(
+                    "fid_poligono_sync",
+                    key="fid_poligono_sync",
+                    label_visibility="collapsed",
                 )
                 _components_html(est["mapa_html"], height=540, scrolling=False)
 
