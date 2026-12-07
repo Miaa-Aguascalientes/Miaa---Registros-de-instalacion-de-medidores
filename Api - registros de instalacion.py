@@ -1789,7 +1789,23 @@ with tab_principal:
             [sql_lev, sql_lev_fallback],
         )
 
+    def _cargar_predios_lotes_pg():
+        sql_lotes = (
+            'SELECT id, "CVE_CAT_OR", "SHAPE_STAr", "NOM_ASEN", "TIPO", "NOMBRE_COM", '
+            '"Sector", "Distrito", "Col_atl", "MR", "Sector_comercial", "Orden_inst", geom '
+            'FROM "Usuarios"."Predios_MR60ZLINK" '
+            'WHERE geom IS NOT NULL'
+        )
+        sql_lotes_fallback = (
+            'SELECT * FROM "Usuarios"."Predios_MR60ZLINK" WHERE geom IS NOT NULL'
+        )
+        return _buscar_objeto_pg(
+            ["gdf_predios_lotes", "predios_mr60zlink_gdf", "gdf_lotes"],
+            [sql_lotes, sql_lotes_fallback],
+        )
+
     gdf_levantamientos_src = _cargar_levantamientos_pg()
+    gdf_predios_lotes_src = _cargar_predios_lotes_pg()
 
     def _normalizar_predio_viv(val):
         if val is None or (isinstance(val, float) and pd.isna(val)):
@@ -1803,6 +1819,15 @@ with tab_principal:
                 return str(int(f_val))
         except Exception:
             pass
+        return s
+
+    def _normalizar_sector_comercial(val):
+        if val is None or (isinstance(val, float) and pd.isna(val)):
+            return ""
+        s = str(val).strip().upper()
+        if s in ("", "NONE", "NAN", "NULL", "N/A", "N/D"):
+            return ""
+        s = re.sub(r"\s+", "", s)
         return s
 
     def _coord_valida(lat_v, lon_v):
@@ -1952,6 +1977,7 @@ with tab_principal:
         firma_mr,
         firma_col,
         firma_lev,
+        firma_lotes,
         es_oscuro_flag,
         azul_texto_val,
         meta_tot_val,
@@ -1962,6 +1988,7 @@ with tab_principal:
         _gdf_mr,
         _gdf_col,
         _gdf_lev,
+        _gdf_lotes,
         _theme_snap,
     ):
         colores_pol_paleta = [
@@ -1974,6 +2001,9 @@ with tab_principal:
         predios_levantados_set = _obtener_predios_levantados_con_coord(_gdf_lev)
         gdf_lev_wgs = _preparar_gdf_wgs84(
             _gdf_lev, geom_col_name="geom", filtrar_coord_validas=True
+        )
+        gdf_lotes_wgs = _preparar_gdf_wgs84(
+            _gdf_lotes, geom_col_name="geom", filtrar_coord_validas=True
         )
 
         gdf_mr_prep = None
@@ -2027,6 +2057,69 @@ with tab_principal:
                             "fecha": fec_l,
                         })
                     lev_por_pol[str(fk_l)] = lista_lev_p
+
+        lotes_geojson_por_pol = {}
+        if gdf_mr_prep is not None and not gdf_mr_prep.empty and gdf_lotes_wgs is not None and not gdf_lotes_wgs.empty:
+            col_sec_lote = next(
+                (c for c in ["Sector_comercial", "sector_comercial", "SECTOR_COMERCIAL"] if c in gdf_lotes_wgs.columns),
+                None,
+            )
+            col_sec_pol = next(
+                (c for c in ["Sector_comercial", "sector_comercial", "SECTOR_COMERCIAL"] if c in gdf_mr_prep.columns),
+                None,
+            )
+
+            lotes_por_sector_norm = {}
+            if col_sec_lote:
+                for idx_lt, row_lt in gdf_lotes_wgs.iterrows():
+                    sec_lt_norm = _normalizar_sector_comercial(row_lt[col_sec_lote])
+                    if sec_lt_norm:
+                        lotes_por_sector_norm.setdefault(sec_lt_norm, []).append(idx_lt)
+
+            for _, row_pol_m in gdf_mr_prep.iterrows():
+                fk_m = str(row_pol_m["_fid_key"])
+                geom_pol_m = row_pol_m.geometry
+                if geom_pol_m is None or geom_pol_m.is_empty:
+                    continue
+
+                sec_pol_norm = (
+                    _normalizar_sector_comercial(row_pol_m[col_sec_pol])
+                    if col_sec_pol and pd.notna(row_pol_m[col_sec_pol])
+                    else ""
+                )
+                indices_candidatos = lotes_por_sector_norm.get(sec_pol_norm, []) if sec_pol_norm else []
+                if not indices_candidatos:
+                    continue
+
+                sub_lotes_sec = gdf_lotes_wgs.loc[indices_candidatos]
+                try:
+                    pol_prep_geom = geom_pol_m if geom_pol_m.is_valid else geom_pol_m.buffer(0)
+                    mask_dentro = []
+                    for g_lt in sub_lotes_sec.geometry:
+                        if g_lt is None or g_lt.is_empty:
+                            mask_dentro.append(False)
+                            continue
+                        g_lt_v = g_lt if g_lt.is_valid else g_lt.buffer(0)
+                        try:
+                            pt_lt = g_lt_v.representative_point()
+                            dentro_ok = bool(pol_prep_geom.covers(pt_lt) or pol_prep_geom.intersects(g_lt_v))
+                        except Exception:
+                            dentro_ok = False
+                        mask_dentro.append(dentro_ok)
+
+                    sub_lotes_final = sub_lotes_sec.iloc[np.asarray(mask_dentro, dtype=bool)]
+                    if not sub_lotes_final.empty:
+                        cols_lote_keep = [
+                            c for c in [
+                                "id", "CVE_CAT_OR", "NOM_ASEN", "TIPO", "NOMBRE_COM",
+                                "Sector", "Distrito", "Col_atl", "MR", "Sector_comercial",
+                                "Orden_inst", "SHAPE_STAr", gdf_lotes_wgs.geometry.name,
+                            ]
+                            if c in sub_lotes_final.columns
+                        ]
+                        lotes_geojson_por_pol[fk_m] = sub_lotes_final[cols_lote_keep].to_json()
+                except Exception:
+                    pass
 
         col_geojson_str = (
             _gdf_col.to_json()
@@ -2293,8 +2386,9 @@ with tab_principal:
                     fk_p = str(r_p["_fid_key"])
                     pts_p = pts_por_pol.get(fk_p, [])
                     lev_p = lev_por_pol.get(fk_p, [])
+                    lotes_gj_p = lotes_geojson_por_pol.get(fk_p)
                     cant_p = len(pts_p)
-                    if cant_p <= 0 and len(lev_p) <= 0:
+                    if cant_p <= 0 and len(lev_p) <= 0 and not lotes_gj_p:
                         continue
                     pt_rep = geom_p.representative_point()
                     pol_js.append({
@@ -2307,6 +2401,7 @@ with tab_principal:
                         "color": colores_pol_paleta[i_p % len(colores_pol_paleta)],
                         "puntos": pts_p,
                         "levantamientos": lev_p,
+                        "lotes_geojson": lotes_gj_p,
                     })
             else:
                 gdf_geojson_str = "null"
@@ -2565,12 +2660,14 @@ with tab_principal:
                     const ptsExtLayerMap = {{}};
                     const ptsMiaaLayerMap = {{}};
                     const ptsLevLayerMap = {{}};
+                    const lotesLayerMap = {{}};
                     const badgeElMap = {{}};
                     let activoFid = null;
 
                     const fgPolMr = L.layerGroup().addTo(map);
                     const fgPorcInst = L.layerGroup();
                     const fgColonias = L.layerGroup();
+                    const fgLotesActivo = L.layerGroup().addTo(map);
                     const fgBadges = L.layerGroup().addTo(map);
                     const fgExtActivo = L.layerGroup().addTo(map);
                     const fgMiaaActivo = L.layerGroup().addTo(map);
@@ -2714,6 +2811,38 @@ with tab_principal:
                         const grpExt = L.layerGroup();
                         const grpMiaa = L.layerGroup();
                         const grpLev = L.layerGroup();
+                        const grpLotes = L.layerGroup();
+
+                        if (p.lotes_geojson) {{
+                            try {{
+                                const parsedLotes = JSON.parse(p.lotes_geojson);
+                                L.geoJSON(parsedLotes, {{
+                                    style: function() {{
+                                        return {{
+                                            color: '#000000',
+                                            weight: 1.1,
+                                            opacity: 0.9,
+                                            fillColor: '#000000',
+                                            fillOpacity: 0.03
+                                        }};
+                                    }},
+                                    onEachFeature: function(fLot, lLot) {{
+                                        const lp = fLot.properties || {{}};
+                                        const popLote =
+                                            `<div class="pol-popup-grid">` +
+                                            `<div class="pol-popup-title">Lote (ID: ${{pickCampo(lp, ['id'])}})</div>` +
+                                            filaPopup('Sector_comercial', pickCampo(lp, ['Sector_comercial', 'sector_comercial'])) +
+                                            filaPopup('CVE_CAT_OR', pickCampo(lp, ['CVE_CAT_OR', 'cve_cat_or'])) +
+                                            filaPopup('Colonia', pickCampo(lp, ['Col_atl', 'NOM_ASEN'])) +
+                                            filaPopup('Sector', pickCampo(lp, ['Sector'])) +
+                                            filaPopup('Distrito', pickCampo(lp, ['Distrito'])) +
+                                            filaPopup('MR', pickCampo(lp, ['MR'])) +
+                                            `</div>`;
+                                        lLot.bindPopup(popLote, {{ maxWidth: 280 }});
+                                    }}
+                                }}).addTo(grpLotes);
+                            }} catch (e) {{}}
+                        }}
 
                         (p.puntos || []).forEach(function(pt) {{
                             const colorEstado = pt.levantado ? '#16a34a' : '#ef4444';
@@ -2769,6 +2898,7 @@ with tab_principal:
                         ptsExtLayerMap[p.fid] = grpExt;
                         ptsMiaaLayerMap[p.fid] = grpMiaa;
                         ptsLevLayerMap[p.fid] = grpLev;
+                        lotesLayerMap[p.fid] = grpLotes;
 
                         const icon = L.divIcon({{
                             className: '',
@@ -2795,7 +2925,11 @@ with tab_principal:
                         fgExtActivo.clearLayers();
                         fgMiaaActivo.clearLayers();
                         fgLevActivo.clearLayers();
+                        fgLotesActivo.clearLayers();
                         if (!fid) return;
+                        if (lotesLayerMap[fid]) {{
+                            lotesLayerMap[fid].eachLayer(function(l) {{ fgLotesActivo.addLayer(l); }});
+                        }}
                         if (ptsExtLayerMap[fid]) {{
                             ptsExtLayerMap[fid].eachLayer(function(l) {{ fgExtActivo.addLayer(l); }});
                         }}
@@ -2816,7 +2950,11 @@ with tab_principal:
                         fgExtActivo.clearLayers();
                         fgMiaaActivo.clearLayers();
                         fgLevActivo.clearLayers();
+                        fgLotesActivo.clearLayers();
                         poligonosData.forEach(function(p) {{
+                            if (lotesLayerMap[p.fid]) {{
+                                lotesLayerMap[p.fid].eachLayer(function(l) {{ fgLotesActivo.addLayer(l); }});
+                            }}
                             if (ptsExtLayerMap[p.fid]) {{
                                 ptsExtLayerMap[p.fid].eachLayer(function(l) {{ fgExtActivo.addLayer(l); }});
                             }}
@@ -2877,6 +3015,7 @@ with tab_principal:
                             "Polígonos Instalación MR": fgPolMr,
                             "Porcentaje de Instalación": fgPorcInst,
                             "Polígonos de Colonias": fgColonias,
+                            "Lotes (Predios_MR60ZLINK)": fgLotesActivo,
                             "Levantamientos": fgLevActivo,
                             "Conteo por Polígono": fgBadges,
                             "Instalaciones Externo": fgExtActivo,
@@ -2947,6 +3086,7 @@ with tab_principal:
     firma_mr_str = _hash_df_ligero(gdf_poligonos_mr)
     firma_col_str = _hash_df_ligero(gdf_colonias)
     firma_lev_str = _hash_df_ligero(gdf_levantamientos_src)
+    firma_lotes_str = _hash_df_ligero(gdf_predios_lotes_src)
 
     theme_snapshot = {
         "card_bg": THEME["card_bg"],
@@ -2964,6 +3104,7 @@ with tab_principal:
         firma_mr_str,
         firma_col_str,
         firma_lev_str,
+        firma_lotes_str,
         ES_OSCURO,
         AZUL_TEXTO,
         meta_total,
@@ -2974,6 +3115,7 @@ with tab_principal:
         gdf_poligonos_mr,
         gdf_colonias,
         gdf_levantamientos_src,
+        gdf_predios_lotes_src,
         theme_snapshot,
     )
 
