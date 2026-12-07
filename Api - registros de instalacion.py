@@ -1201,6 +1201,56 @@ def calcular_conteo_por_fid(fids_tuple, coords_tuple, poligonos_coords_tuple):
                     break
     return conteo
 
+@st.cache_data(ttl=600, show_spinner=False)
+def cargar_levantamientos_pg():
+    sql_lev = """
+        SELECT
+            fid,
+            "medidorId",
+            serie,
+            toma,
+            domicilio,
+            colonia,
+            latitud,
+            longitud,
+            "precisionGps",
+            "ajusteManual",
+            observaciones,
+            "usuarioNombre",
+            "fechaRegistro",
+            activo,
+            "Predio_Viv",
+            "Latitud",
+            "Longitud",
+            ST_AsText(geom) AS geom_wkt
+        FROM "Usuarios"."levantamientos"
+    """
+    sql_lev_fallback = """
+        SELECT *, ST_AsText(geom) AS geom_wkt
+        FROM "Usuarios"."levantamientos"
+    """
+    try:
+        engine = get_postgres_engine()
+        try:
+            df_lev = pd.read_sql(sql_lev, con=engine)
+        except Exception:
+            df_lev = pd.read_sql(sql_lev_fallback, con=engine)
+
+        if df_lev is None or df_lev.empty:
+            return None
+
+        if "geom_wkt" in df_lev.columns:
+            valid_wkt = df_lev["geom_wkt"].notna() & (df_lev["geom_wkt"].astype(str).str.strip() != "")
+            geoms = [wkt.loads(g) if ok else None for g, ok in zip(df_lev["geom_wkt"], valid_wkt)]
+            df_lev = df_lev.drop(columns=["geom_wkt"])
+            gdf_lev = gpd.GeoDataFrame(df_lev, geometry=geoms, crs="EPSG:32613")
+            return gdf_lev
+
+        return df_lev
+    except Exception as e:
+        print(f"Error cargando levantamientos: {e}")
+        return None    
+
 
 # ==============================================================================
 # SECCIÓN 3: FUNCIONES AUXILIARES PARA MAPAS (CLARO / OSCURO)
@@ -1739,57 +1789,7 @@ with tab_principal:
     import json as _json
     from streamlit.components.v1 import html as _components_html
 
-    def _buscar_objeto_pg(nombres_vars, nombres_fns):
-        for var_name in nombres_vars:
-            obj_g = globals().get(var_name)
-            if obj_g is not None and not getattr(obj_g, "empty", True):
-                return obj_g
-
-        if isinstance(getattr(st, "session_state", None), dict):
-            for key_s in nombres_vars:
-                obj_s = st.session_state.get(key_s)
-                if obj_s is not None and not getattr(obj_s, "empty", True):
-                    return obj_s
-
-        for eng_name in ("engine_pg", "pg_engine", "engine", "db_engine", "conn_pg", "con_pg", "conn"):
-            eng_obj = globals().get(eng_name)
-            if eng_obj is not None:
-                for sql_q in nombres_fns:
-                    try:
-                        res_q = gpd.read_postgis(sql_q, eng_obj, geom_col="geom")
-                        if res_q is not None and not res_q.empty:
-                            return res_q
-                    except Exception:
-                        pass
-
-        for fn_name in ("get_pg_engine", "obtener_engine_pg", "get_engine_pg", "conectar_postgres", "get_postgres_engine"):
-            fn_obj = globals().get(fn_name)
-            if callable(fn_obj):
-                try:
-                    eng_fn = fn_obj()
-                    for sql_q in nombres_fns:
-                        res_q = gpd.read_postgis(sql_q, eng_fn, geom_col="geom")
-                        if res_q is not None and not res_q.empty:
-                            return res_q
-                except Exception:
-                    pass
-
-        return None
-
-    def _cargar_levantamientos_pg():
-        sql_lev = (
-            'SELECT fid, "medidorId", serie, toma, domicilio, colonia, '
-            'latitud, longitud, "precisionGps", "ajusteManual", observaciones, '
-            '"usuarioNombre", "fechaRegistro", activo, "Predio_Viv", "Latitud", "Longitud", geom '
-            'FROM "Usuarios"."levantamientos"'
-        )
-        sql_lev_fallback = 'SELECT * FROM "Usuarios"."levantamientos"'
-        return _buscar_objeto_pg(
-            ["gdf_levantamientos", "levantamientos_gdf", "df_levantamientos"],
-            [sql_lev, sql_lev_fallback],
-        )
-
-    gdf_levantamientos_src = _cargar_levantamientos_pg()
+    gdf_levantamientos_src = cargar_levantamientos_pg()
 
     def _normalizar_predio_viv(val):
         if val is None or (isinstance(val, float) and pd.isna(val)):
@@ -1837,10 +1837,24 @@ with tab_principal:
         if not col_pv:
             return validos
 
-        col_lat_min = "latitud" if "latitud" in gdf_lev_in.columns else None
-        col_lon_min = "longitud" if "longitud" in gdf_lev_in.columns else None
-        col_lat_may = "Latitud" if "Latitud" in gdf_lev_in.columns else None
-        col_lon_may = "Longitud" if "Longitud" in gdf_lev_in.columns else None
+        n_rows = len(gdf_lev_in)
+        mask_ok = np.zeros(n_rows, dtype=bool)
+
+        for c_lat, c_lon in [("latitud", "longitud"), ("Latitud", "Longitud")]:
+            if c_lat in gdf_lev_in.columns and c_lon in gdf_lev_in.columns:
+                la_arr = pd.to_numeric(gdf_lev_in[c_lat], errors="coerce").to_numpy(dtype=np.float64)
+                lo_arr = pd.to_numeric(gdf_lev_in[c_lon], errors="coerce").to_numpy(dtype=np.float64)
+                m_xy = (
+                    np.isfinite(la_arr)
+                    & np.isfinite(lo_arr)
+                    & ~((la_arr == 0.0) & (lo_arr == 0.0))
+                    & (
+                        ((np.abs(la_arr) <= 90.0) & (np.abs(lo_arr) <= 180.0))
+                        | ((np.abs(lo_arr) <= 90.0) & (np.abs(la_arr) <= 180.0))
+                        | ((np.abs(la_arr) > 180.0) | (np.abs(lo_arr) > 180.0))
+                    )
+                )
+                mask_ok |= m_xy
 
         geom_col = None
         if isinstance(gdf_lev_in, gpd.GeoDataFrame):
@@ -1849,28 +1863,23 @@ with tab_principal:
             elif gdf_lev_in.geometry.name in gdf_lev_in.columns:
                 geom_col = gdf_lev_in.geometry.name
 
-        for _, row_l in gdf_lev_in.iterrows():
-            pv_norm = _normalizar_predio_viv(row_l[col_pv])
-            if not pv_norm:
-                continue
-
-            tiene_coord = False
-            if col_lat_min and col_lon_min and _coord_valida(row_l[col_lat_min], row_l[col_lon_min]):
-                tiene_coord = True
-            elif col_lat_may and col_lon_may and _coord_valida(row_l[col_lat_may], row_l[col_lon_may]):
-                tiene_coord = True
-            elif geom_col is not None:
-                g_val = row_l[geom_col]
+        if geom_col is not None and not np.all(mask_ok):
+            geoms_arr = gdf_lev_in[geom_col].to_numpy()
+            for i in np.flatnonzero(~mask_ok):
+                g_val = geoms_arr[i]
                 if g_val is not None and not getattr(g_val, "is_empty", True):
                     try:
                         pt_g = g_val.representative_point()
                         if _coord_valida(pt_g.y, pt_g.x):
-                            tiene_coord = True
+                            mask_ok[i] = True
                     except Exception:
-                        tiene_coord = False
+                        pass
 
-            if tiene_coord:
-                validos.add(pv_norm)
+        pv_series = gdf_lev_in.loc[mask_ok, col_pv].dropna()
+        for raw_v in pv_series.tolist():
+            norm_v = _normalizar_predio_viv(raw_v)
+            if norm_v:
+                validos.add(norm_v)
 
         return validos
 
@@ -1918,21 +1927,19 @@ with tab_principal:
             g_tmp = g_tmp.to_crs("EPSG:4326")
 
         if filtrar_coord_validas and not g_tmp.empty:
-            mask_valid = []
-            for geom_item in g_tmp.geometry:
-                try:
-                    pt_c = geom_item.representative_point()
-                    ok_c = (
-                        np.isfinite(pt_c.x)
-                        and np.isfinite(pt_c.y)
-                        and not (float(pt_c.x) == 0.0 and float(pt_c.y) == 0.0)
-                        and -90.0 <= float(pt_c.y) <= 90.0
-                        and -180.0 <= float(pt_c.x) <= 180.0
-                    )
-                except Exception:
-                    ok_c = False
-                mask_valid.append(ok_c)
-            g_tmp = g_tmp.iloc[np.asarray(mask_valid, dtype=bool)].copy()
+            pts_rep = g_tmp.geometry.representative_point()
+            px = pts_rep.x.to_numpy(dtype=np.float64)
+            py = pts_rep.y.to_numpy(dtype=np.float64)
+            mask_valid = (
+                np.isfinite(px)
+                & np.isfinite(py)
+                & ~((px == 0.0) & (py == 0.0))
+                & (py >= -90.0)
+                & (py <= 90.0)
+                & (px >= -180.0)
+                & (px <= 180.0)
+            )
+            g_tmp = g_tmp.iloc[mask_valid].copy()
 
         if g_tmp.empty:
             return None
@@ -2126,13 +2133,10 @@ with tab_principal:
                 if not df_coords.empty:
                     gdf_pts = gpd.GeoDataFrame(
                         df_coords,
-                        geometry=[
-                            Point(float(lon_v), float(lat_v))
-                            for lat_v, lon_v in zip(
-                                df_coords["latitud"].to_numpy(),
-                                df_coords["longitud"].to_numpy(),
-                            )
-                        ],
+                        geometry=gpd.points_from_xy(
+                            df_coords["longitud"].to_numpy(dtype=np.float64),
+                            df_coords["latitud"].to_numpy(dtype=np.float64),
+                        ),
                         crs="EPSG:4326",
                     )
                     joined = gpd.sjoin(
@@ -2574,7 +2578,7 @@ with tab_principal:
                     const fgBadges = L.layerGroup().addTo(map);
                     const fgExtActivo = L.layerGroup().addTo(map);
                     const fgMiaaActivo = L.layerGroup().addTo(map);
-                    const fgLevActivo = L.layerGroup().addTo(map);
+                    const fgLevActivo = L.layerGroup();
 
                     if (colGeojson) {{
                         L.geoJSON(colGeojson, {{
@@ -3257,7 +3261,6 @@ with tab_principal:
 # SECCIÓN 8.5 PESTAÑA: MAPA POLÍGONOS
 # ------------------------------------------------------------------------------
 with tab_mapa_poligonos:
-    import json as _json_pol
     import re as _re_pol
     from streamlit.components.v1 import html as _components_html_pol
 
@@ -3280,12 +3283,12 @@ with tab_mapa_poligonos:
             else df_pol_base.iloc[0:0].copy()
         )
 
-        def _color_semaforo_pol(pct_val: float) -> str:
+        def _color_semaforo_pol(pct_val: float, oscuro_flag: bool) -> str:
             if pct_val >= 70.0:
-                return "#22c55e" if ES_OSCURO else "#16a34a"
+                return "#22c55e" if oscuro_flag else "#16a34a"
             if pct_val < 40.0:
-                return "#ef4444" if ES_OSCURO else "#dc2626"
-            return "#eab308" if ES_OSCURO else "#ca8a04"
+                return "#ef4444" if oscuro_flag else "#dc2626"
+            return "#eab308" if oscuro_flag else "#ca8a04"
 
         def _clave_orden_sector(sec_str: str):
             s_clean = str(sec_str).strip()
@@ -3294,14 +3297,24 @@ with tab_mapa_poligonos:
                 return (0, int(nums[0]), s_clean)
             return (1, 999999, s_clean)
 
-        conteo_pts_por_fid = {}
-        resumen_sec_tab = []
-        m_lat_pol, m_lon_pol = 21.8853, -102.2916
+        @st.cache_data(show_spinner=False)
+        def _preparar_datos_mapa_poligonos(
+            firma_pol,
+            firma_mr_p,
+            es_oscuro_p,
+            _df_pol_coords,
+            _gdf_mr_src,
+        ):
+            conteo_pts = {}
+            resumen_sec = []
+            m_lat_p, m_lon_p = 21.8853, -102.2916
 
-        if gdf_poligonos_mr is not None and not gdf_poligonos_mr.empty:
-            gdf_mr_tab = gdf_poligonos_mr.copy()
+            if _gdf_mr_src is None or _gdf_mr_src.empty:
+                return "null", resumen_sec, m_lat_p, m_lon_p
 
-            def _fid_norm_tab(row_obj):
+            gdf_mr_t = _gdf_mr_src.copy()
+
+            def _fid_norm_t(row_obj):
                 raw_id = row_obj.get("fid") if "fid" in row_obj.index else None
                 if raw_id is None or str(raw_id).strip() == "":
                     raw_id = row_obj.get("id") if "id" in row_obj.index else None
@@ -3313,70 +3326,67 @@ with tab_mapa_poligonos:
                 except Exception:
                     return s_id
 
-            gdf_mr_tab["_fid_key"] = [_fid_norm_tab(r) for _, r in gdf_mr_tab.iterrows()]
+            gdf_mr_t["_fid_key"] = [_fid_norm_t(r) for _, r in gdf_mr_t.iterrows()]
 
-            if not df_pol_coords.empty:
-                gdf_pts_tab = gpd.GeoDataFrame(
-                    df_pol_coords,
-                    geometry=[
-                        Point(float(lon_v), float(lat_v))
-                        for lat_v, lon_v in zip(
-                            df_pol_coords["latitud"].to_numpy(),
-                            df_pol_coords["longitud"].to_numpy(),
-                        )
-                    ],
+            if _df_pol_coords is not None and not _df_pol_coords.empty:
+                gdf_pts_t = gpd.GeoDataFrame(
+                    _df_pol_coords,
+                    geometry=gpd.points_from_xy(
+                        _df_pol_coords["longitud"].to_numpy(dtype=np.float64),
+                        _df_pol_coords["latitud"].to_numpy(dtype=np.float64),
+                    ),
                     crs="EPSG:4326",
                 )
-                joined_tab = gpd.sjoin(
-                    gdf_pts_tab,
-                    gdf_mr_tab[["_fid_key", "geometry"]],
+                joined_t = gpd.sjoin(
+                    gdf_pts_t,
+                    gdf_mr_t[["_fid_key", "geometry"]],
                     how="inner",
                     predicate="within",
                 )
-                if not joined_tab.empty:
-                    for fk, grp in joined_tab.groupby("_fid_key"):
-                        conteo_pts_por_fid[str(fk)] = int(grp.index.nunique())
+                if not joined_t.empty:
+                    for fk, grp in joined_t.groupby("_fid_key"):
+                        conteo_pts[str(fk)] = int(grp.index.nunique())
 
-            meta_por_fid_tab = {}
-            inst_por_fid_tab = {}
-            sector_por_fid_tab = {}
+            meta_por_fid_t = {}
+            inst_por_fid_t = {}
+            sector_por_fid_t = {}
 
-            for _, r_p in gdf_mr_tab.iterrows():
+            for _, r_p in gdf_mr_t.iterrows():
                 fk_p = str(r_p["_fid_key"])
-                cant_p = int(conteo_pts_por_fid.get(fk_p, 0))
-                inst_por_fid_tab[fk_p] = max(inst_por_fid_tab.get(fk_p, 0), cant_p)
+                cant_p = int(conteo_pts.get(fk_p, 0))
+                inst_por_fid_t[fk_p] = max(inst_por_fid_t.get(fk_p, 0), cant_p)
 
                 val_med = r_p["Medidores"] if "Medidores" in r_p.index else 0
                 try:
                     num_med = int(round(float(val_med))) if pd.notna(val_med) else 0
                 except Exception:
                     num_med = 0
-                meta_por_fid_tab[fk_p] = max(meta_por_fid_tab.get(fk_p, 0), num_med)
+                meta_por_fid_t[fk_p] = max(meta_por_fid_t.get(fk_p, 0), num_med)
 
                 sec_raw = r_p["Sector_comercial"] if "Sector_comercial" in r_p.index else None
-                sector_por_fid_tab[fk_p] = (
+                sector_por_fid_t[fk_p] = (
                     _limpiar_sector(sec_raw)
                     if pd.notna(sec_raw) and str(sec_raw).strip()
                     else "N/D"
                 )
 
-            sector_agg_tab = {}
-            for fk_p, sec_nom in sector_por_fid_tab.items():
-                if sec_nom not in sector_agg_tab:
-                    sector_agg_tab[sec_nom] = {"sector": sec_nom, "db": 0, "inst": 0}
-                sector_agg_tab[sec_nom]["db"] += int(meta_por_fid_tab.get(fk_p, 0))
-                sector_agg_tab[sec_nom]["inst"] += int(inst_por_fid_tab.get(fk_p, 0))
+            sector_agg_t = {}
+            for fk_p, sec_nom in sector_por_fid_t.items():
+                if sec_nom not in sector_agg_t:
+                    sector_agg_t[sec_nom] = {"sector": sec_nom, "db": 0, "inst": 0}
+                sector_agg_t[sec_nom]["db"] += int(meta_por_fid_t.get(fk_p, 0))
+                sector_agg_t[sec_nom]["inst"] += int(inst_por_fid_t.get(fk_p, 0))
 
-            color_por_sector_tab = {}
-            pct_por_sector_tab = {}
-            for sec_k, vals_s in sector_agg_tab.items():
+            color_por_sector_t = {}
+            pct_por_sector_t = {}
+            for sec_k, vals_s in sector_agg_t.items():
                 db_tot = int(vals_s["db"])
                 inst_tot = int(vals_s["inst"])
                 pct_s = round((inst_tot / db_tot) * 100.0, 1) if db_tot > 0 else 0.0
-                dot_col = _color_semaforo_pol(pct_s)
-                color_por_sector_tab[sec_k] = dot_col
-                pct_por_sector_tab[sec_k] = pct_s
-                resumen_sec_tab.append({
+                dot_col = _color_semaforo_pol(pct_s, es_oscuro_p)
+                color_por_sector_t[sec_k] = dot_col
+                pct_por_sector_t[sec_k] = pct_s
+                resumen_sec.append({
                     "sector": sec_k,
                     "db": db_tot,
                     "inst": inst_tot,
@@ -3384,32 +3394,41 @@ with tab_mapa_poligonos:
                     "color": dot_col,
                 })
 
-            resumen_sec_tab.sort(key=lambda x: _clave_orden_sector(x["sector"]))
+            resumen_sec.sort(key=lambda x: _clave_orden_sector(x["sector"]))
 
-            inst_lista_tab = []
-            porc_lista_tab = []
-            color_pol_lista_tab = []
-            for _, r_p in gdf_mr_tab.iterrows():
+            inst_lista_t = []
+            porc_lista_t = []
+            color_pol_lista_t = []
+            for _, r_p in gdf_mr_t.iterrows():
                 fk_p = str(r_p["_fid_key"])
-                sec_p = sector_por_fid_tab.get(fk_p, "N/D")
-                cant_p = int(conteo_pts_por_fid.get(fk_p, 0))
-                meta_p = int(meta_por_fid_tab.get(fk_p, 0))
+                sec_p = sector_por_fid_t.get(fk_p, "N/D")
+                cant_p = int(conteo_pts.get(fk_p, 0))
+                meta_p = int(meta_por_fid_t.get(fk_p, 0))
                 pct_p = (
-                    pct_por_sector_tab.get(sec_p)
-                    if sec_p in pct_por_sector_tab
+                    pct_por_sector_t.get(sec_p)
+                    if sec_p in pct_por_sector_t
                     else (round((cant_p / meta_p) * 100.0, 1) if meta_p > 0 else 0.0)
                 )
-                col_p = color_por_sector_tab.get(sec_p, _color_semaforo_pol(pct_p))
-                inst_lista_tab.append(cant_p)
-                porc_lista_tab.append(pct_p)
-                color_pol_lista_tab.append(col_p)
+                col_p = color_por_sector_t.get(sec_p, _color_semaforo_pol(pct_p, es_oscuro_p))
+                inst_lista_t.append(cant_p)
+                porc_lista_t.append(pct_p)
+                color_pol_lista_t.append(col_p)
 
-            gdf_mr_tab["instalados_api"] = inst_lista_tab
-            gdf_mr_tab["porc_instalacion"] = porc_lista_tab
-            gdf_mr_tab["color_avance"] = color_pol_lista_tab
-            pol_geojson_str = gdf_mr_tab.drop(columns=["_fid_key", "geom"], errors="ignore").to_json()
-        else:
-            pol_geojson_str = "null"
+            gdf_mr_t["instalados_api"] = inst_lista_t
+            gdf_mr_t["porc_instalacion"] = porc_lista_t
+            gdf_mr_t["color_avance"] = color_pol_lista_t
+            geojson_out = gdf_mr_t.drop(columns=["_fid_key", "geom"], errors="ignore").to_json()
+            return geojson_out, resumen_sec, m_lat_p, m_lon_p
+
+        firma_pol_str = f"{len(df_pol_coords)}_{filtro_personal_prin}_{fecha_inicio}_{fecha_fin}"
+        firma_mr_pol_str = f"{len(gdf_poligonos_mr) if gdf_poligonos_mr is not None else 0}"
+        pol_geojson_str, resumen_sec_tab, m_lat_pol, m_lon_pol = _preparar_datos_mapa_poligonos(
+            firma_pol_str,
+            firma_mr_pol_str,
+            ES_OSCURO,
+            df_pol_coords,
+            gdf_poligonos_mr,
+        )
 
         api_key_pol = "cb1_26ji_1_864817f3cb73c0bdbe0daccd"
         tile_osm_pol = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
@@ -3681,6 +3700,7 @@ with tab_mapa_poligonos:
                 _components_html_pol(mapa_pol_html, height=650, scrolling=False)
     else:
         st.info("No hay polígonos disponibles para mostrar en el mapa.")
+
 
         
 # ------------------------------------------------------------------------------
