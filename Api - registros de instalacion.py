@@ -2076,7 +2076,7 @@ with tab_principal:
 
             tot_inst = len(df_sub)
             pct_av = round((tot_inst / meta_tot_val) * 100, 2) if meta_tot_val > 0 else 0.0
-            pct_av_lev = round((tot_inst / tot_lev_global) * 100, 2) if tot_lev_global > 0 else 0.0
+            pct_av_lev = round((tot_lev_global / meta_tot_val) * 100, 2) if meta_tot_val > 0 else 0.0
             sin_crd = (
                 int(df_sub["latitud"].isna().sum())
                 if not df_sub.empty and "latitud" in df_sub.columns
@@ -3197,7 +3197,7 @@ with tab_principal:
             )
         with k5:
             st.markdown(
-                render_metric_card("% AVANCE DE INSTALACION", f"{est['pct_av']}%", "fa-solid fa-chart-pie", "#e11d48"),
+                render_metric_card("AVANCE DE INT", f"{est['pct_av']}%", "fa-solid fa-chart-pie", "#e11d48"),
                 unsafe_allow_html=True,
             )
         with k6:
@@ -3207,7 +3207,7 @@ with tab_principal:
             )
         with k7:
             st.markdown(
-                render_metric_card("% AVANCE DE LEVANTAMIENTOS", f"{est['pct_av_lev']}%", "fa-solid fa-percent", "#2563eb"),
+                render_metric_card("AVANCE DE LEV", f"{est['pct_av_lev']}%", "fa-solid fa-percent", "#2563eb"),
                 unsafe_allow_html=True,
             )
         with k8:
