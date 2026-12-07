@@ -3262,11 +3262,11 @@ with tab_principal:
         _fragmento_principal(filtro_personal_prin)
     else:
         _pintar_dashboard_unico(filtro_personal_prin)
-```[cite: 1]
 
-### Sección 8.5: Pestaña Mapa Polígonos (Optimizada)
 
-```python
+
+
+
 # ------------------------------------------------------------------------------
 # SECCIÓN 8.5 PESTAÑA: MAPA POLÍGONOS
 # ------------------------------------------------------------------------------
