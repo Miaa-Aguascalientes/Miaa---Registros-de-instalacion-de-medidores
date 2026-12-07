@@ -2332,6 +2332,72 @@ with tab_principal:
                         cursor: pointer;
                         box-shadow: 0 2px 6px rgba(0,0,0,0.25);
                     }}
+                    .search-box-stack {{
+                        position: absolute;
+                        top: 10px;
+                        left: 52px;
+                        z-index: 100000;
+                        display: flex;
+                        flex-wrap: wrap;
+                        gap: 6px;
+                        max-width: calc(100% - 104px);
+                    }}
+                    .search-pill {{
+                        display: flex;
+                        align-items: center;
+                        gap: 4px;
+                        background: {_theme_snap["card_bg"]};
+                        color: {_theme_snap["text"]};
+                        border: 1px solid {_theme_snap["border"]};
+                        border-radius: 6px;
+                        padding: 3px 6px;
+                        box-shadow: 0 2px 6px rgba(0,0,0,0.25);
+                        font-family: sans-serif;
+                        font-size: 11px;
+                    }}
+                    .search-pill input {{
+                        width: 138px;
+                        border: none;
+                        outline: none;
+                        background: transparent;
+                        color: {_theme_snap["text"]};
+                        font-size: 11px;
+                        font-family: sans-serif;
+                    }}
+                    .search-pill button {{
+                        border: none;
+                        border-radius: 4px;
+                        background: #0284c7;
+                        color: #ffffff;
+                        font-size: 10.5px;
+                        font-weight: 700;
+                        padding: 3px 7px;
+                        cursor: pointer;
+                        font-family: sans-serif;
+                    }}
+                    .search-pill button:hover {{
+                        filter: brightness(1.08);
+                    }}
+                    .search-pill button.btn-clear-s {{
+                        background: #64748b;
+                        padding: 3px 5px;
+                    }}
+                    .search-status-toast {{
+                        position: absolute;
+                        top: 46px;
+                        left: 52px;
+                        z-index: 100000;
+                        background: {_theme_snap["popup_bg"]};
+                        color: {_theme_snap["popup_text"]};
+                        border: 1px solid {_theme_snap["popup_border"]};
+                        border-radius: 6px;
+                        padding: 4px 9px;
+                        font-family: sans-serif;
+                        font-size: 11px;
+                        font-weight: 600;
+                        box-shadow: 0 2px 6px rgba(0,0,0,0.25);
+                        display: none;
+                    }}
                     .left-actions-stack {{
                         position: absolute;
                         bottom: 10px;
@@ -2398,6 +2464,19 @@ with tab_principal:
             </head>
             <body>
                 <div id="map"></div>
+                <div class="search-box-stack">
+                    <div class="search-pill" title="Buscar levantamiento por Predio_Viv o Serie">
+                        <input id="inpBuscarLev" type="text" placeholder="Lev: Predio_Viv o Serie..." onkeydown="if(event.key==='Enter') buscarLevantamiento();" />
+                        <button onclick="buscarLevantamiento()">Buscar Lev</button>
+                        <button class="btn-clear-s" title="Limpiar" onclick="limpiarBusqueda('lev')">✕</button>
+                    </div>
+                    <div class="search-pill" title="Buscar instalación Externo o MIAA por Predio, Serie o Nombre">
+                        <input id="inpBuscarInst" type="text" placeholder="Inst Ext/MIAA: Predio/Serie..." onkeydown="if(event.key==='Enter') buscarInstalacion();" />
+                        <button onclick="buscarInstalacion()">Buscar Inst</button>
+                        <button class="btn-clear-s" title="Limpiar" onclick="limpiarBusqueda('inst')">✕</button>
+                    </div>
+                </div>
+                <div id="searchToast" class="search-status-toast"></div>
                 <button id="btnFsMap" class="btn-fullscreen-map" title="Pantalla completa" onclick="toggleFullscreenMap()">⛶</button>
                 <div class="left-actions-stack">
                     <button id="btnShowAllPts" class="btn-map-action" onclick="mostrarTodosPuntos()">
@@ -2515,8 +2594,6 @@ with tab_principal:
                     const badgeElMap = {{}};
                     let activoFid = null;
 
-                    // Activadas por default: Polígonos Instalación MR, Conteo por Polígono, Instalaciones Externo, Instalaciones MIAA
-                    // Desactivadas por default (sin eliminar): Porcentaje de Instalación, Polígonos de Colonias, Lotes (Predios_MR60ZLINK), Levantamientos
                     const fgPolMr = L.layerGroup().addTo(map);
                     const fgPorcInst = L.layerGroup();
                     const fgColonias = L.layerGroup();
@@ -2537,6 +2614,118 @@ with tab_principal:
                     const fgExtActivo = L.layerGroup().addTo(map);
                     const fgMiaaActivo = L.layerGroup().addTo(map);
                     const fgLevActivo = L.layerGroup();
+                    const fgBusquedaPin = L.layerGroup().addTo(map);
+
+                    const indiceLevantamientos = [];
+                    const indiceInstalaciones = [];
+
+                    let toastTimer = null;
+                    function mostrarToast(msg, esError) {{
+                        const el = document.getElementById('searchToast');
+                        if (!el) return;
+                        el.textContent = msg;
+                        el.style.borderColor = esError ? '#ef4444' : '#0284c7';
+                        el.style.display = 'block';
+                        if (toastTimer) clearTimeout(toastTimer);
+                        toastTimer = setTimeout(function() {{
+                            el.style.display = 'none';
+                        }}, 3500);
+                    }}
+
+                    function normalizarBusqueda(v) {{
+                        return String(v || '').trim().toUpperCase();
+                    }}
+
+                    function limpiarBusqueda(tipo) {{
+                        fgBusquedaPin.clearLayers();
+                        if (tipo === 'lev') {{
+                            const inp = document.getElementById('inpBuscarLev');
+                            if (inp) inp.value = '';
+                        }} else if (tipo === 'inst') {{
+                            const inp = document.getElementById('inpBuscarInst');
+                            if (inp) inp.value = '';
+                        }} else {{
+                            const i1 = document.getElementById('inpBuscarLev');
+                            const i2 = document.getElementById('inpBuscarInst');
+                            if (i1) i1.value = '';
+                            if (i2) i2.value = '';
+                        }}
+                        const el = document.getElementById('searchToast');
+                        if (el) el.style.display = 'none';
+                    }}
+
+                    function enfocarResultado(item, popupHtml, targetGroup) {{
+                        if (targetGroup && !map.hasLayer(targetGroup)) {{
+                            map.addLayer(targetGroup);
+                        }}
+                        fgBusquedaPin.clearLayers();
+                        const latlng = L.latLng(item.lat, item.lon);
+                        const anillo = L.circleMarker(latlng, {{
+                            radius: 10,
+                            color: '#facc15',
+                            weight: 3,
+                            fillColor: '#facc15',
+                            fillOpacity: 0.22
+                        }}).addTo(fgBusquedaPin);
+                        anillo.bindPopup(popupHtml, {{ maxWidth: 300 }}).openPopup();
+                        map.flyTo(latlng, Math.max(map.getZoom(), 17), {{ duration: 0.5 }});
+                    }}
+
+                    function buscarLevantamiento() {{
+                        const raw = document.getElementById('inpBuscarLev').value || '';
+                        const q = normalizarBusqueda(raw);
+                        if (!q) {{
+                            mostrarToast('Escribe un Predio_Viv o Serie para buscar en Levantamientos.', true);
+                            return;
+                        }}
+                        let match = indiceLevantamientos.find(function(x) {{
+                            return normalizarBusqueda(x.predio) === q || normalizarBusqueda(x.serie) === q;
+                        }});
+                        if (!match) {{
+                            match = indiceLevantamientos.find(function(x) {{
+                                return normalizarBusqueda(x.predio).includes(q) || normalizarBusqueda(x.serie).includes(q);
+                            }});
+                        }}
+                        if (!match) {{
+                            mostrarToast(`No se encontró levantamiento para "${{raw.trim()}}".`, true);
+                            return;
+                        }}
+                        enfocarResultado(match, match.popupHtml, fgLevActivo);
+                        mostrarToast(`Levantamiento encontrado: Predio_Viv ${{match.predio || 'N/D'}}`, false);
+                    }}
+
+                    function buscarInstalacion() {{
+                        const raw = document.getElementById('inpBuscarInst').value || '';
+                        const q = normalizarBusqueda(raw);
+                        if (!q) {{
+                            mostrarToast('Escribe Predio, Serie o Nombre para buscar en Instalaciones.', true);
+                            return;
+                        }}
+                        let match = indiceInstalaciones.find(function(x) {{
+                            return (
+                                normalizarBusqueda(x.predio) === q ||
+                                normalizarBusqueda(x.serie) === q ||
+                                normalizarBusqueda(x.nombre) === q
+                            );
+                        }});
+                        if (!match) {{
+                            match = indiceInstalaciones.find(function(x) {{
+                                return (
+                                    normalizarBusqueda(x.predio).includes(q) ||
+                                    normalizarBusqueda(x.serie).includes(q) ||
+                                    normalizarBusqueda(x.nombre).includes(q)
+                                );
+                            }});
+                        }}
+                        if (!match) {{
+                            mostrarToast(`No se encontró instalación para "${{raw.trim()}}".`, true);
+                            return;
+                        }}
+                        const grpTarget = match.ext ? fgExtActivo : fgMiaaActivo;
+                        enfocarResultado(match, match.popupHtml, grpTarget);
+                        const origenTxt = match.ext ? 'Externo' : 'MIAA';
+                        mostrarToast(`Instalación (${{origenTxt}}) encontrada: ${{match.predio || match.serie || match.nombre}}`, false);
+                    }}
 
                     if (colGeojson) {{
                         L.geoJSON(colGeojson, {{
@@ -2669,9 +2858,10 @@ with tab_principal:
 
                         (p.puntos || []).forEach(function(pt) {{
                             const colorEstado = pt.levantado ? '#16a34a' : '#ef4444';
+                            const origenLabel = pt.ext ? 'Externo' : 'MIAA';
                             const popupHtml =
                                 `<div style="font-size:11px;line-height:1.4;color:{_theme_snap["popup_text"]};">` +
-                                `<b>Información del Servicio</b><br>` +
+                                `<b>Información del Servicio (${{origenLabel}})</b><br>` +
                                 `<b>Levantamiento:</b> <span style="color:${{colorEstado}};font-weight:700;">${{pt.estado_lev}}</span><br>` +
                                 `<b>Nombre:</b> ${{pt.nombre}}<br>` +
                                 `<b>Número de Predio:</b> ${{pt.predio}}<br>` +
@@ -2692,6 +2882,16 @@ with tab_principal:
                             }}).bindPopup(popupHtml, {{ maxWidth: 280 }});
                             if (pt.ext) cm.addTo(grpExt);
                             else cm.addTo(grpMiaa);
+
+                            indiceInstalaciones.push({{
+                                lat: pt.lat,
+                                lon: pt.lon,
+                                ext: !!pt.ext,
+                                predio: pt.predio || '',
+                                serie: pt.ser || '',
+                                nombre: pt.nombre || '',
+                                popupHtml: popupHtml
+                            }});
                         }});
 
                         (p.levantamientos || []).forEach(function(lv) {{
@@ -2718,6 +2918,14 @@ with tab_principal:
                                 weight: 1.3
                             }}).bindPopup(popLev, {{ maxWidth: 290 }});
                             cmLev.addTo(grpLev);
+
+                            indiceLevantamientos.push({{
+                                lat: lv.lat,
+                                lon: lv.lon,
+                                predio: lv.predio || '',
+                                serie: lv.serie || '',
+                                popupHtml: popLev
+                            }});
                         }});
 
                         ptsExtLayerMap[p.fid] = grpExt;
