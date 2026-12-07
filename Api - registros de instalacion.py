@@ -1944,6 +1944,7 @@ with tab_principal:
 
         gdf_lev_wgs = _preparar_gdf_wgs84_rapido(_gdf_lev, geom_col_name="geom")
         gdf_lotes_wgs = _preparar_gdf_wgs84_rapido(_gdf_lotes, geom_col_name="geom")
+        tot_lev_global = int(len(gdf_lev_wgs)) if gdf_lev_wgs is not None and not gdf_lev_wgs.empty else 0
 
         predios_levantados_set = set()
         if gdf_lev_wgs is not None and not gdf_lev_wgs.empty:
@@ -2075,6 +2076,7 @@ with tab_principal:
 
             tot_inst = len(df_sub)
             pct_av = round((tot_inst / meta_tot_val) * 100, 2) if meta_tot_val > 0 else 0.0
+            pct_av_lev = round((tot_inst / tot_lev_global) * 100, 2) if tot_lev_global > 0 else 0.0
             sin_crd = (
                 int(df_sub["latitud"].isna().sum())
                 if not df_sub.empty and "latitud" in df_sub.columns
@@ -2465,15 +2467,15 @@ with tab_principal:
             <body>
                 <div id="map"></div>
                 <div class="search-box-stack">
-                    <div class="search-pill" title="Buscar levantamiento por Predio_Viv o Serie">
-                        <input id="inpBuscarLev" type="text" placeholder="Lev: Predio_Viv o Serie..." onkeydown="if(event.key==='Enter') buscarLevantamiento();" />
-                        <button onclick="buscarLevantamiento()">Buscar Lev</button>
-                        <button class="btn-clear-s" title="Limpiar" onclick="limpiarBusqueda('lev')">✕</button>
-                    </div>
                     <div class="search-pill" title="Buscar instalación Externo o MIAA por Predio, Serie o Nombre">
                         <input id="inpBuscarInst" type="text" placeholder="Inst Ext/MIAA: Predio/Serie..." onkeydown="if(event.key==='Enter') buscarInstalacion();" />
                         <button onclick="buscarInstalacion()">Buscar Inst</button>
                         <button class="btn-clear-s" title="Limpiar" onclick="limpiarBusqueda('inst')">✕</button>
+                    </div>
+                    <div class="search-pill" title="Buscar levantamiento por Predio_Viv o Serie">
+                        <input id="inpBuscarLev" type="text" placeholder="Lev: Predio_Viv o Serie..." onkeydown="if(event.key==='Enter') buscarLevantamiento();" />
+                        <button onclick="buscarLevantamiento()">Buscar Lev</button>
+                        <button class="btn-clear-s" title="Limpiar" onclick="limpiarBusqueda('lev')">✕</button>
                     </div>
                 </div>
                 <div id="searchToast" class="search-status-toast"></div>
@@ -3089,7 +3091,9 @@ with tab_principal:
                 "tot_inst": tot_inst,
                 "tot_ext": tot_ext,
                 "tot_miaa": tot_miaa,
+                "tot_lev": tot_lev_global,
                 "pct_av": pct_av,
+                "pct_av_lev": pct_av_lev,
                 "sin_crd": sin_crd,
                 "tot_anom": tot_anom,
                 "df_ef": df_ef,
@@ -3170,7 +3174,7 @@ with tab_principal:
         else:
             df_vista_prin = df_filtrado
 
-        k1, k2, k3, k4, k5, k6 = st.columns(6)
+        k1, k2, k3, k4, k5, k6, k7, k8 = st.columns(8)
         with k1:
             st.markdown(
                 render_metric_card("Meta Total", f"{meta_total:,}", "fa-solid fa-bullseye", "#0284c7"),
@@ -3193,10 +3197,20 @@ with tab_principal:
             )
         with k5:
             st.markdown(
-                render_metric_card("% Avance", f"{est['pct_av']}%", "fa-solid fa-chart-pie", "#e11d48"),
+                render_metric_card("% AVANCE DE INSTALACION", f"{est['pct_av']}%", "fa-solid fa-chart-pie", "#e11d48"),
                 unsafe_allow_html=True,
             )
         with k6:
+            st.markdown(
+                render_metric_card("Levantamientos", f"{est['tot_lev']:,}", "fa-solid fa-map-location-dot", "#0d9488"),
+                unsafe_allow_html=True,
+            )
+        with k7:
+            st.markdown(
+                render_metric_card("% AVANCE DE LEVANTAMIENTOS", f"{est['pct_av_lev']}%", "fa-solid fa-percent", "#2563eb"),
+                unsafe_allow_html=True,
+            )
+        with k8:
             st.markdown(
                 render_metric_card("Sin Coordenadas", f"{est['sin_crd']:,}", "fa-solid fa-triangle-exclamation", "#64748b"),
                 unsafe_allow_html=True,
