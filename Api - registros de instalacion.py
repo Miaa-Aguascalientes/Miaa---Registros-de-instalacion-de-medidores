@@ -1834,10 +1834,11 @@ with tab_principal:
             return gpd.GeoDataFrame()
 
         queries_candidatas = [
-            "SELECT * FROM public.\"Predios_MR60ZLINK\"",
-            "SELECT * FROM \"Predios_MR60ZLINK\"",
-            "SELECT * FROM public.predios_mr60zlink",
-            "SELECT * FROM predios_mr60zlink",
+            'SELECT * FROM "Usuarios"."Predios_MR60ZLINK"',
+            'SELECT * FROM Usuarios."Predios_MR60ZLINK"',
+            'SELECT * FROM "usuarios"."predios_mr60zlink"',
+            'SELECT * FROM public."Predios_MR60ZLINK"',
+            'SELECT * FROM "Predios_MR60ZLINK"',
         ]
 
         for q_sql in queries_candidatas:
@@ -1852,39 +1853,35 @@ with tab_principal:
                     None,
                 )
                 if geom_col is not None:
-                    try:
-                        gdf_out = gpd.GeoDataFrame(df_raw, geometry=geom_col)
-                        if gdf_out.geometry.dtype == object:
-                            first_val = gdf_out.geometry.dropna().iloc[0] if not gdf_out.geometry.dropna().empty else None
-                            if isinstance(first_val, (bytes, bytearray, memoryview)):
-                                from shapely import wkb as _wkb_lt
-                                gdf_out["geometry"] = [
-                                    _wkb_lt.loads(bytes(v)) if v is not None else None
-                                    for v in gdf_out["geometry"]
-                                ]
-                                gdf_out = gpd.GeoDataFrame(gdf_out, geometry="geometry")
-                            elif isinstance(first_val, str):
-                                from shapely import wkt as _wkt_lt
-                                gdf_out["geometry"] = [
-                                    _wkt_lt.loads(v) if v is not None else None
-                                    for v in gdf_out["geometry"]
-                                ]
-                                gdf_out = gpd.GeoDataFrame(gdf_out, geometry="geometry")
-                        return gdf_out
-                    except Exception:
-                        pass
+                    gdf_out = gpd.GeoDataFrame(df_raw, geometry=geom_col)
+                    if gdf_out.geometry.dtype == object and not gdf_out.geometry.dropna().empty:
+                        first_val = gdf_out.geometry.dropna().iloc[0]
+                        if isinstance(first_val, (bytes, bytearray, memoryview)):
+                            from shapely import wkb as _wkb_lt
+                            gdf_out["geometry"] = [
+                                _wkb_lt.loads(bytes(v)) if v is not None else None
+                                for v in gdf_out["geometry"]
+                            ]
+                            gdf_out = gpd.GeoDataFrame(gdf_out, geometry="geometry")
+                        elif isinstance(first_val, str):
+                            from shapely import wkt as _wkt_lt
+                            gdf_out["geometry"] = [
+                                _wkt_lt.loads(v) if v is not None else None
+                                for v in gdf_out["geometry"]
+                            ]
+                            gdf_out = gpd.GeoDataFrame(gdf_out, geometry="geometry")
+                    return gdf_out
 
                 c_lat = next((c for c in ["latitud", "Latitud", "LATITUD", "lat", "y", "Y"] if c in df_raw.columns), None)
                 c_lon = next((c for c in ["longitud", "Longitud", "LONGITUD", "lon", "lng", "x", "X"] if c in df_raw.columns), None)
                 if c_lat and c_lon:
                     la = pd.to_numeric(df_raw[c_lat], errors="coerce")
                     lo = pd.to_numeric(df_raw[c_lon], errors="coerce")
-                    gdf_pt = gpd.GeoDataFrame(
+                    return gpd.GeoDataFrame(
                         df_raw,
                         geometry=gpd.points_from_xy(lo, la),
                         crs="EPSG:4326",
                     )
-                    return gdf_pt
 
                 return gpd.GeoDataFrame(df_raw)
             except Exception:
@@ -2007,6 +2004,17 @@ with tab_principal:
             return str(int(float(s_id)))
         except Exception:
             return s_id
+
+    def _norm_sec_com(val):
+        if val is None or (isinstance(val, float) and pd.isna(val)):
+            return ""
+        s = str(val).strip().upper()
+        if s in ("", "NONE", "NAN", "NULL", "N/D"):
+            return ""
+        try:
+            return _limpiar_sector(s).strip().upper()
+        except Exception:
+            return s
 
     @st.cache_data(show_spinner=False)
     def _preparar_gdf_wgs84(firma_g, _gdf_in, geom_col_name="geom", filtrar_coord_validas=False):
@@ -2151,51 +2159,106 @@ with tab_principal:
         if gdf_mr_prep is not None and not gdf_mr_prep.empty and gdf_lotes_wgs is not None and not gdf_lotes_wgs.empty:
             gdf_lotes_rep = gdf_lotes_wgs.copy()
             gdf_lotes_rep["geometry"] = gdf_lotes_rep.geometry.representative_point()
-            joined_lotes = gpd.sjoin(
-                gdf_lotes_rep,
-                gdf_mr_prep[["_fid_key", "geometry"]],
-                how="inner",
-                predicate="within",
-            )
-            if not joined_lotes.empty:
-                c_pv_lt = next(
-                    (c for c in ["Predio_Viv", "predio_viv", "PREDIO_VIV", "predio", "Predio"] if c in gdf_lotes_wgs.columns),
-                    None,
-                )
-                c_cta_lt = next(
-                    (c for c in ["cuenta", "Cuenta", "CUENTA", "clave", "Clave", "CVE_LOT", "cve_lot"] if c in gdf_lotes_wgs.columns),
-                    None,
-                )
-                c_col_lt = next(
-                    (c for c in ["colonia", "Colonia", "COLONIA", "NOM_ASEN", "nom_asen", "Col_atl"] if c in gdf_lotes_wgs.columns),
-                    None,
-                )
-                c_dom_lt = next(
-                    (c for c in ["domicilio", "Domicilio", "DOMICILIO", "calle", "Calle"] if c in gdf_lotes_wgs.columns),
-                    None,
-                )
-                for fk_lt, grp_lt in joined_lotes.groupby("_fid_key"):
-                    idx_lt_u = grp_lt.index.unique()
-                    sub_lt = gdf_lotes_wgs.loc[idx_lt_u]
-                    pts_lt = gdf_lotes_rep.loc[idx_lt_u].geometry
-                    lats_lt = pts_lt.y.to_numpy(dtype=np.float64)
-                    lons_lt = pts_lt.x.to_numpy(dtype=np.float64)
-                    pv_lt_arr = sub_lt[c_pv_lt].fillna("").astype(str).to_numpy() if c_pv_lt else np.full(len(idx_lt_u), "")
-                    cta_lt_arr = sub_lt[c_cta_lt].fillna("").astype(str).to_numpy() if c_cta_lt else np.full(len(idx_lt_u), "")
-                    col_lt_arr = sub_lt[c_col_lt].fillna("").astype(str).to_numpy() if c_col_lt else np.full(len(idx_lt_u), "")
-                    dom_lt_arr = sub_lt[c_dom_lt].fillna("").astype(str).to_numpy() if c_dom_lt else np.full(len(idx_lt_u), "")
+            pts_lt_all = gdf_lotes_rep.geometry
+            lats_lt_all = pts_lt_all.y.to_numpy(dtype=np.float64)
+            lons_lt_all = pts_lt_all.x.to_numpy(dtype=np.float64)
 
-                    lotes_por_pol[str(fk_lt)] = [
-                        {
-                            "lat": float(lats_lt[k]),
-                            "lon": float(lons_lt[k]),
-                            "predio": str(pv_lt_arr[k]),
-                            "cuenta": str(cta_lt_arr[k]),
-                            "colonia": str(col_lt_arr[k]),
-                            "domicilio": str(dom_lt_arr[k]),
-                        }
-                        for k in range(len(idx_lt_u))
-                    ]
+            c_sec_lt = next(
+                (c for c in ["Sector_comercial", "sector_comercial", "SECTOR_COMERCIAL"] if c in gdf_lotes_wgs.columns),
+                None,
+            )
+            c_fid_lt = next(
+                (c for c in ["fid", "FID", "id", "ID"] if c in gdf_lotes_wgs.columns),
+                None,
+            )
+            c_cve_lt = next(
+                (c for c in ["CVE_CAT_OR", "cve_cat_or", "Predio_Viv", "predio_viv"] if c in gdf_lotes_wgs.columns),
+                None,
+            )
+            c_col_lt = next(
+                (c for c in ["Col_atl", "col_atl", "NOM_ASEN", "nom_asen", "NOMBRE_COM", "nombre_com"] if c in gdf_lotes_wgs.columns),
+                None,
+            )
+            c_sec_num_lt = next(
+                (c for c in ["Sector", "sector", "SECTOR"] if c in gdf_lotes_wgs.columns),
+                None,
+            )
+            c_mr_lt = next(
+                (c for c in ["MR", "mr"] if c in gdf_lotes_wgs.columns),
+                None,
+            )
+
+            sec_lt_arr = (
+                gdf_lotes_wgs[c_sec_lt].fillna("").astype(str).map(_norm_sec_com).to_numpy()
+                if c_sec_lt
+                else np.full(len(gdf_lotes_wgs), "")
+            )
+            fid_lt_arr = (
+                gdf_lotes_wgs[c_fid_lt].fillna("").astype(str).to_numpy()
+                if c_fid_lt
+                else np.full(len(gdf_lotes_wgs), "")
+            )
+            cve_lt_arr = (
+                gdf_lotes_wgs[c_cve_lt].fillna("").astype(str).to_numpy()
+                if c_cve_lt
+                else np.full(len(gdf_lotes_wgs), "")
+            )
+            col_lt_arr = (
+                gdf_lotes_wgs[c_col_lt].fillna("").astype(str).to_numpy()
+                if c_col_lt
+                else np.full(len(gdf_lotes_wgs), "")
+            )
+            sec_num_lt_arr = (
+                gdf_lotes_wgs[c_sec_num_lt].fillna("").astype(str).to_numpy()
+                if c_sec_num_lt
+                else np.full(len(gdf_lotes_wgs), "")
+            )
+            mr_lt_arr = (
+                gdf_lotes_wgs[c_mr_lt].fillna("").astype(str).to_numpy()
+                if c_mr_lt
+                else np.full(len(gdf_lotes_wgs), "")
+            )
+
+            def _item_lote(pos_i):
+                return {
+                    "lat": float(lats_lt_all[pos_i]),
+                    "lon": float(lons_lt_all[pos_i]),
+                    "fid_lote": str(fid_lt_arr[pos_i]),
+                    "cve_cat": str(cve_lt_arr[pos_i]),
+                    "sector_com": str(sec_lt_arr[pos_i]),
+                    "colonia": str(col_lt_arr[pos_i]),
+                    "sector": str(sec_num_lt_arr[pos_i]),
+                    "mr": str(mr_lt_arr[pos_i]),
+                }
+
+            pos_by_sec = {}
+            for pos_i, s_k in enumerate(sec_lt_arr):
+                if s_k:
+                    pos_by_sec.setdefault(s_k, []).append(pos_i)
+
+            for _, r_p in gdf_mr_prep.iterrows():
+                fk_p = str(r_p["_fid_key"])
+                sec_p_norm = _norm_sec_com(r_p["Sector_comercial"]) if "Sector_comercial" in r_p.index else ""
+                if sec_p_norm and sec_p_norm in pos_by_sec:
+                    lotes_por_pol[fk_p] = [_item_lote(i_pos) for i_pos in pos_by_sec[sec_p_norm]]
+
+            if len(lotes_por_pol) < len(gdf_mr_prep):
+                joined_lotes = gpd.sjoin(
+                    gdf_lotes_rep,
+                    gdf_mr_prep[["_fid_key", "geometry"]],
+                    how="inner",
+                    predicate="within",
+                )
+                if not joined_lotes.empty:
+                    for fk_lt, grp_lt in joined_lotes.groupby("_fid_key"):
+                        fk_s = str(fk_lt)
+                        if fk_s not in lotes_por_pol or not lotes_por_pol[fk_s]:
+                            pos_list = [
+                                int(gdf_lotes_rep.index.get_loc(idx_val))
+                                for idx_val in grp_lt.index.unique()
+                                if idx_val in gdf_lotes_rep.index
+                            ]
+                            lotes_por_pol[fk_s] = [_item_lote(p_i) for p_i in pos_list]
 
         col_geojson_str = (
             _gdf_col.to_json()
@@ -2944,17 +3007,21 @@ with tab_principal:
                     }});
 
                     (p.lotes || []).forEach(function(lt) {{
-                        const predLt = lt.predio || 'N/D';
-                        const ctaLt = lt.cuenta || 'N/D';
+                        const fidLt = lt.fid_lote || 'N/D';
+                        const cveLt = lt.cve_cat || 'N/D';
+                        const secComLt = lt.sector_com || 'N/D';
                         const colLt = lt.colonia || 'N/D';
-                        const domLt = lt.domicilio || 'N/D';
+                        const secLt = lt.sector || 'N/D';
+                        const mrLt = lt.mr || 'N/D';
                         const popLt =
                             `<div class="pol-popup-grid">` +
-                            `<div class="pol-popup-title">Lote (Predio_Viv: ${{predLt}})</div>` +
-                            filaPopup('Predio_Viv', predLt) +
-                            filaPopup('Cuenta', ctaLt) +
-                            filaPopup('Colonia', colLt) +
-                            filaPopup('Domicilio', domLt) +
+                            `<div class="pol-popup-title">Lote (Sector_comercial: ${{secComLt}})</div>` +
+                            filaPopup('Sector_comercial', secComLt) +
+                            filaPopup('fid', fidLt) +
+                            filaPopup('CVE_CAT_OR', cveLt) +
+                            filaPopup('Col_atl', colLt) +
+                            filaPopup('Sector', secLt) +
+                            filaPopup('MR', mrLt) +
                             `</div>`;
                         const cmLt = L.circleMarker([lt.lat, lt.lon], {{
                             renderer: canvasRenderer,
@@ -3460,7 +3527,6 @@ with tab_principal:
         _fragmento_principal(filtro_personal_prin)
     else:
         _pintar_dashboard_unico(filtro_personal_prin)
-
 
 
 
