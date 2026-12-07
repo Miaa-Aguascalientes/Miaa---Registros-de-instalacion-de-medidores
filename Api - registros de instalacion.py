@@ -1775,6 +1775,93 @@ with tab_principal:
         s = re.sub(r"\s+", "", str(val).strip().upper())
         return "" if s in ("", "NONE", "NAN", "NULL", "N/A", "N/D") else s
 
+    def _formatear_diametro_medidor(val):
+        if val is None or (isinstance(val, float) and pd.isna(val)):
+            return "Sin dato"
+        s = str(val).strip()
+        if not s or s.upper() in ("NONE", "NAN", "NULL", "NAT", "N/A", "N/D", "SIN DATO", "0", "0.0"):
+            return "Sin dato"
+        if "DIÁMETRO" in s.upper() or "DIAMETRO" in s.upper() or '"' in s:
+            return s
+        s_limpio = s.replace(",", ".")
+        equivalencias = {
+            "0.5": 'Diámetro 1/2"',
+            "1/2": 'Diámetro 1/2"',
+            "13": 'Diámetro 1/2"',
+            "15": 'Diámetro 1/2"',
+            "0.75": 'Diámetro 3/4"',
+            "3/4": 'Diámetro 3/4"',
+            "19": 'Diámetro 3/4"',
+            "20": 'Diámetro 3/4"',
+            "1": 'Diámetro 1"',
+            "1.0": 'Diámetro 1"',
+            "25": 'Diámetro 1"',
+            "1.25": 'Diámetro 1 1/4"',
+            "1 1/4": 'Diámetro 1 1/4"',
+            "32": 'Diámetro 1 1/4"',
+            "1.5": 'Diámetro 1 1/2"',
+            "1.50": 'Diámetro 1 1/2"',
+            "1 1/2": 'Diámetro 1 1/2"',
+            "38": 'Diámetro 1 1/2"',
+            "40": 'Diámetro 1 1/2"',
+            "2": 'Diámetro 2"',
+            "2.0": 'Diámetro 2"',
+            "50": 'Diámetro 2"',
+            "3": 'Diámetro 3"',
+            "3.0": 'Diámetro 3"',
+            "75": 'Diámetro 3"',
+            "80": 'Diámetro 3"',
+            "4": 'Diámetro 4"',
+            "4.0": 'Diámetro 4"',
+            "100": 'Diámetro 4"',
+        }
+        return equivalencias.get(s_limpio, f'Diámetro {s}"')
+
+    @st.cache_data(ttl=300, show_spinner=False)
+    def _cargar_diametros_padron_cache(_eng_id_dummy=None):
+        eng = _resolver_engine_pg()
+        if eng is None:
+            return pd.DataFrame(columns=["predio_key", "serie_key", "diametro_label"])
+
+        consultas = [
+            'SELECT "Predio_Viv", "_Serie", "Medidor", "Diametro_m" FROM "Usuarios"."usuarios_miaa_conmedidor"',
+            'SELECT "Predio_Viv", "_Serie", "Medidor", diametro_m AS "Diametro_m" FROM "Usuarios"."usuarios_miaa_conmedidor"',
+            'SELECT "Predio_Viv", "_Serie", "Medidor", "Diametro_m" FROM usuarios_miaa_conmedidor',
+            'SELECT "Predio_Viv", "_Serie", "Medidor", diametro_m AS "Diametro_m" FROM usuarios_miaa_conmedidor',
+        ]
+
+        df_p = None
+        for sql_q in consultas:
+            try:
+                tmp = pd.read_sql(sql_q, con=eng)
+                if tmp is not None and not tmp.empty:
+                    df_p = tmp
+                    break
+            except Exception:
+                continue
+
+        if df_p is None or df_p.empty:
+            return pd.DataFrame(columns=["predio_key", "serie_key", "diametro_label"])
+
+        col_pv = next((c for c in ["Predio_Viv", "predio_viv", "PREDIO_VIV"] if c in df_p.columns), None)
+        col_sr = next((c for c in ["_Serie", "serie", "Serie", "Medidor", "medidor"] if c in df_p.columns), None)
+        col_dm = next((c for c in ["Diametro_m", "diametro_m", "DIAMETRO_M"] if c in df_p.columns), None)
+
+        if not col_dm:
+            return pd.DataFrame(columns=["predio_key", "serie_key", "diametro_label"])
+
+        out_df = pd.DataFrame()
+        out_df["predio_key"] = (
+            df_p[col_pv].map(_normalizar_predio_viv) if col_pv else pd.Series("", index=df_p.index)
+        )
+        out_df["serie_key"] = (
+            df_p[col_sr].fillna("").astype(str).str.strip().str.upper()
+            if col_sr
+            else pd.Series("", index=df_p.index)
+        )
+        out_df["diametro_label"] = df_p[col_dm].map(_formatear_diametro_medidor)
+        return out_df
+
     def _coord_valida(lat_v, lon_v):
         try:
             if lat_v is None or lon_v is None:
@@ -1913,6 +2000,7 @@ with tab_principal:
 
     gdf_levantamientos_src = _cargar_levantamientos_cache()
     gdf_predios_lotes_src = _cargar_predios_lotes_cache()
+    df_diametros_padron = _cargar_diametros_padron_cache()
 
     @st.cache_data(show_spinner=False)
     def _precalcular_tres_modos(
@@ -1922,6 +2010,7 @@ with tab_principal:
         firma_col,
         firma_lev,
         firma_lotes,
+        firma_diam,
         es_oscuro_flag,
         azul_texto_val,
         meta_tot_val,
@@ -1933,6 +2022,7 @@ with tab_principal:
         _gdf_col,
         _gdf_lev,
         _gdf_lotes,
+        _df_diam,
         _theme_snap,
     ):
         colores_pol_paleta = [
@@ -1941,6 +2031,20 @@ with tab_principal:
             "#a855f7", "#eab308", "#10b981", "#6366f1", "#f43f5e",
             "#0ea5e9", "#d946ef", "#eab308", "#16a34a", "#2563eb",
         ]
+
+        mapa_diam_predio = {}
+        mapa_diam_serie = {}
+        if _df_diam is not None and not _df_diam.empty:
+            for _, r_d in _df_diam.iterrows():
+                dl = r_d.get("diametro_label", "Sin dato")
+                if not dl or dl == "Sin dato":
+                    continue
+                pk = str(r_d.get("predio_key", "") or "").strip()
+                sk = str(r_d.get("serie_key", "") or "").strip()
+                if pk and pk not in mapa_diam_predio:
+                    mapa_diam_predio[pk] = dl
+                if sk and sk not in mapa_diam_serie:
+                    mapa_diam_serie[sk] = dl
 
         gdf_lev_wgs = _preparar_gdf_wgs84_rapido(_gdf_lev, geom_col_name="geom")
         gdf_lotes_wgs = _preparar_gdf_wgs84_rapido(_gdf_lotes, geom_col_name="geom")
@@ -2087,6 +2191,38 @@ with tab_principal:
                 if not df_sub.empty and "anomalia_nombre" in df_sub.columns
                 else 0
             )
+
+            # Conteo de instalaciones por diámetro (Diametro_m en usuarios_miaa_conmedidor)
+            if not df_sub.empty:
+                col_pred_sub = next((c for c in ["predio_viv", "Predio_Viv", "PREDIO_VIV", "predio", "numeroPredio"] if c in df_sub.columns), None)
+                col_ser_sub = next((c for c in ["serieMedidor", "serie", "_Serie", "medidorId", "medidor"] if c in df_sub.columns), None)
+
+                preds_norm_s = (
+                    df_sub[col_pred_sub].map(_normalizar_predio_viv).tolist()
+                    if col_pred_sub
+                    else [""] * len(df_sub)
+                )
+                sers_norm_s = (
+                    df_sub[col_ser_sub].fillna("").astype(str).str.strip().str.upper().tolist()
+                    if col_ser_sub
+                    else [""] * len(df_sub)
+                )
+
+                diam_asignados = []
+                for pk_v, sk_v in zip(preds_norm_s, sers_norm_s):
+                    d_val = mapa_diam_predio.get(pk_v) if pk_v else None
+                    if not d_val and sk_v:
+                        d_val = mapa_diam_serie.get(sk_v)
+                    diam_asignados.append(d_val if d_val else "Sin dato")
+
+                vc_diam = pd.Series(diam_asignados).value_counts()
+                diam_labels = vc_diam.index.tolist()
+                diam_vals = [int(v) for v in vc_diam.values.tolist()]
+                diam_total = int(sum(diam_vals))
+            else:
+                diam_labels = ["Sin dato"]
+                diam_vals = [0]
+                diam_total = 0
 
             if not df_meta_base.empty:
                 if not df_sub.empty and "colonia" in df_sub.columns:
@@ -3096,6 +3232,9 @@ with tab_principal:
                 "pct_av_lev": pct_av_lev,
                 "sin_crd": sin_crd,
                 "tot_anom": tot_anom,
+                "diam_labels": diam_labels,
+                "diam_vals": diam_vals,
+                "diam_total": diam_total,
                 "df_ef": df_ef,
                 "mapa_html": mapa_html,
                 "tipo_labels": tipo_labels,
@@ -3124,6 +3263,7 @@ with tab_principal:
     firma_col_str = _hash_df_ligero(gdf_colonias)
     firma_lev_str = _hash_df_ligero(gdf_levantamientos_src)
     firma_lotes_str = _hash_df_ligero(gdf_predios_lotes_src)
+    firma_diam_str = _hash_df_ligero(df_diametros_padron)
 
     theme_snapshot = {
         "card_bg": THEME["card_bg"],
@@ -3142,6 +3282,7 @@ with tab_principal:
         firma_col_str,
         firma_lev_str,
         firma_lotes_str,
+        firma_diam_str,
         ES_OSCURO,
         AZUL_TEXTO,
         meta_total,
@@ -3153,6 +3294,7 @@ with tab_principal:
         gdf_colonias,
         gdf_levantamientos_src,
         gdf_predios_lotes_src,
+        df_diametros_padron,
         theme_snapshot,
     )
 
@@ -3417,6 +3559,84 @@ with tab_principal:
                 key_prefix=f"dash_prin_cal_{modo_sel}",
                 height=230,
             )
+
+        st.markdown("<div style='margin-bottom: 8px;'></div>", unsafe_allow_html=True)
+
+        # Gráfico: Medidores Instalados por Diámetro (Diametro_m en usuarios_miaa_conmedidor)
+        with st.container(border=True):
+            st.markdown(
+                f"<div style='display:flex; justify-content:space-between; align-items:baseline; margin-bottom:2px;'>"
+                f"<p class='section-title-lg' style='margin:0;'>Medidores Instalados por Diámetro</p>"
+                f"<span style='font-size:11.5px; color:{THEME['text_muted']};'>Diámetro del medidor según padrón · {modo_sel}</span>"
+                f"</div>",
+                unsafe_allow_html=True,
+            )
+
+            d_labels = est["diam_labels"]
+            d_vals = est["diam_vals"]
+            d_total = est["diam_total"]
+            paleta_diam = ["#3b6e9c", "#cbd5e1", "#f59e0b", "#1e3a5f", "#93c5fd", "#94a3b8", "#10b981", "#8b5cf6"]
+
+            col_donut_d, col_leyenda_d = st.columns([1.05, 1.45], gap="small")
+
+            with col_donut_d:
+                fig_diam = go.Figure(
+                    go.Pie(
+                        labels=d_labels,
+                        values=d_vals,
+                        hole=0.66,
+                        sort=False,
+                        direction="clockwise",
+                        textinfo="none",
+                        marker=dict(
+                            colors=[paleta_diam[i % len(paleta_diam)] for i in range(len(d_labels))],
+                            line=dict(color=THEME["card_bg"], width=1.5),
+                        ),
+                        hovertemplate=(
+                            "<b>%{label}</b><br>Medidores: %{value:,}<br>Porcentaje: %{percent}<extra></extra>"
+                        ),
+                    )
+                )
+                aplicar_estilo_plotly(
+                    fig_diam,
+                    annotations=[
+                        dict(
+                            text=f"<b>{d_total:,}</b><br><span style='font-size:11px;color:{THEME['text_muted']}'>medidores</span>",
+                            x=0.5,
+                            y=0.5,
+                            font=dict(size=18, color=THEME["plotly_font"]),
+                            showarrow=False,
+                        )
+                    ],
+                    margin=dict(t=8, b=8, l=8, r=8),
+                    height=195,
+                    showlegend=False,
+                )
+                st.plotly_chart(
+                    fig_diam,
+                    use_container_width=True,
+                    key=f"dash_prin_diametros_donut_{modo_sel}_{THEME['modo']}",
+                )
+
+            with col_leyenda_d:
+                filas_diam_html = []
+                for idx_d, (lbl_d, val_d) in enumerate(zip(d_labels, d_vals)):
+                    c_dot = paleta_diam[idx_d % len(paleta_diam)]
+                    filas_diam_html.append(
+                        f'<div style="display:flex; justify-content:space-between; align-items:center; padding:6px 8px; border-bottom:1px solid {THEME["border_soft"]}; font-size:13.5px;">'
+                        f'<div style="display:flex; align-items:center; gap:10px; color:{THEME["text"]};">'
+                        f'<span style="width:10px; height:10px; border-radius:50%; background:{c_dot}; display:inline-block; flex-shrink:0;"></span>'
+                        f'<span>{lbl_d}</span>'
+                        f'</div>'
+                        f'<span style="font-weight:700; color:{THEME["text"]};">{int(val_d):,}</span>'
+                        f'</div>'
+                    )
+                st.markdown(
+                    f'<div style="display:flex; flex-direction:column; justify-content:center; min-height:195px; padding:4px 6px;">'
+                    f'{"".join(filas_diam_html)}'
+                    f'</div>',
+                    unsafe_allow_html=True,
+                )
 
         st.markdown("<div style='margin-top: 8px;'></div>", unsafe_allow_html=True)
 
