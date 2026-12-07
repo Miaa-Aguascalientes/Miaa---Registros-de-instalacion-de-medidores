@@ -2568,54 +2568,31 @@ with tab_principal:
 
                     function buildPoligonoPopupHtml(props, fk, tituloCabecera) {{
                         const p = props || {{}};
-                        const idVal = pickCampo(p, ['id']);
                         const fidVal = fk || pickCampo(p, ['fid']);
-                        const cvegeoVal = pickCampo(p, ['CVEGEO', 'cvegeo']);
                         const cpVal = pickCampo(p, ['CP', 'cp']);
-                        const fechaActVal = pickCampo(p, ['FECHA_ACT', 'fecha_act']);
-                        const nomAsenVal = pickCampo(p, ['NOM_ASEN', 'nom_asen']);
-                        const tipoVal = pickCampo(p, ['TIPO', 'tipo']);
                         const nombreComVal = pickCampo(p, ['NOMBRE_COM', 'nombre_com']);
                         const sectorVal = pickCampo(p, ['Sector', 'sector']);
                         const distritoVal = pickCampo(p, ['Distrito', 'distrito']);
                         const colAtlVal = pickCampo(p, ['Col_atl', 'col_atl', 'Colonia_ATL']);
                         const usuarioVal = pickCampo(p, ['USUARIO', 'usuario']);
-                        const pobtotVal = pickCampo(p, ['POBTOT', 'pobtot']);
-                        const vivtotVal = pickCampo(p, ['VIVTOT', 'vivtot']);
-                        const vivtot2Val = pickCampo(p, ['VIVTOT_2', 'vivtot_2']);
-                        const mrVal = pickCampo(p, ['MR', 'mr']);
                         const secComVal = pickCampo(p, ['Sector_comercial', 'sector_comercial', '_sector_txt']);
-                        const ordenInstVal = pickCampo(p, ['Orden_inst', 'orden_inst']);
                         const medidoresVal = pickCampo(p, ['Medidores', 'medidores', '_med_db']);
                         const areaKm2Val = pickCampo(p, ['area_km2', 'AREA_KM2']);
-                        const verticeVal = pickCampo(p, ['vertice', 'VERTEX']);
                         const instApiVal = p._med_instalados !== undefined ? p._med_instalados : 0;
                         const pctVal = p.porc_instalacion !== undefined ? p.porc_instalacion : 0;
 
                         return (
                             `<div class="pol-popup-grid">` +
                             `<div class="pol-popup-title">${{tituloCabecera}} (FID: ${{fidVal}})</div>` +
-                            filaPopup('id', idVal) +
-                            filaPopup('fid', fidVal) +
-                            filaPopup('CVEGEO', cvegeoVal) +
                             filaPopup('CP', cpVal) +
-                            filaPopup('FECHA_ACT', fechaActVal) +
-                            filaPopup('NOM_ASEN', nomAsenVal) +
-                            filaPopup('TIPO', tipoVal) +
                             filaPopup('NOMBRE_COM', nombreComVal) +
                             filaPopup('Sector', sectorVal) +
                             filaPopup('Distrito', distritoVal) +
                             filaPopup('Col_atl', colAtlVal) +
                             filaPopup('USUARIO', usuarioVal) +
-                            filaPopup('POBTOT', pobtotVal) +
-                            filaPopup('VIVTOT', vivtotVal) +
-                            filaPopup('VIVTOT_2', vivtot2Val) +
-                            filaPopup('MR', mrVal) +
                             filaPopup('Sector_comercial', secComVal) +
-                            filaPopup('Orden_inst', ordenInstVal) +
                             filaPopup('Medidores', medidoresVal) +
                             filaPopup('area_km2', areaKm2Val) +
-                            filaPopup('vertice', verticeVal) +
                             filaPopup('Instalados (API)', instApiVal) +
                             filaPopup('Avance', `${{pctVal}}%`) +
                             `</div>`
