@@ -1846,6 +1846,39 @@ with tab_principal:
         }
         return equivalencias.get(s_low, f'{s_norm}"')
 
+    def _clave_orden_diametro(etiqueta_diam):
+        if etiqueta_diam is None:
+            return (999999.0, "sin dato")
+        s = str(etiqueta_diam).strip().lower()
+        if not s or s in ("sin dato", "n/d", "none", "nan"):
+            return (999999.0, s)
+
+        s_limpio = s.replace('"', "").replace("pulgadas", "").replace("pulg", "").strip()
+        total_pulg = 0.0
+        coincidio = False
+
+        for parte in s_limpio.split():
+            if "/" in parte:
+                frac = parte.split("/", 1)
+                try:
+                    num = float(frac[0])
+                    den = float(frac[1])
+                    if den != 0:
+                        total_pulg += num / den
+                        coincidio = True
+                except ValueError:
+                    pass
+            else:
+                try:
+                    total_pulg += float(parte)
+                    coincidio = True
+                except ValueError:
+                    pass
+
+        if coincidio:
+            return (total_pulg, s)
+        return (999998.0, s)
+
     @st.cache_data(ttl=300, show_spinner=False)
     def _cargar_diametros_padron_cache(_eng_id_dummy=None):
         eng = _resolver_engine_pg()
@@ -2035,8 +2068,12 @@ with tab_principal:
 
     if df_diametros_padron is not None and not df_diametros_padron.empty and "diametro_label" in df_diametros_padron.columns:
         vc_diam_global = df_diametros_padron["diametro_label"].value_counts()
-        diam_labels_global = vc_diam_global.index.tolist()
-        diam_vals_global = [int(v) for v in vc_diam_global.values.tolist()]
+        pares_diam_ordenados = sorted(
+            [(str(lbl), int(val)) for lbl, val in vc_diam_global.items()],
+            key=lambda item: _clave_orden_diametro(item[0]),
+        )
+        diam_labels_global = [lbl for lbl, _ in pares_diam_ordenados]
+        diam_vals_global = [val for _, val in pares_diam_ordenados]
         diam_total_global = int(sum(diam_vals_global))
     else:
         diam_labels_global = ["Sin dato"]
@@ -3625,6 +3662,7 @@ with tab_principal:
         _fragmento_principal(filtro_personal_prin)
     else:
         _pintar_dashboard_unico(filtro_personal_prin)
+
         
 # ------------------------------------------------------------------------------
 # SECCIÓN 8.5 PESTAÑA: MAPA POLÍGONOS
