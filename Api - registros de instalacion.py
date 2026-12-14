@@ -2062,6 +2062,81 @@ with tab_principal:
             g_tmp = g_tmp.drop(columns=cols_drop)
         return g_tmp
 
+    def _serializar_puntos_inst(df_sub_pts, ext_s_ref, color_miaa_hex, predios_lev_set):
+        if df_sub_pts is None or df_sub_pts.empty:
+            return []
+
+        idx_u = df_sub_pts.index
+        lats_u = pd.to_numeric(df_sub_pts["latitud"], errors="coerce").to_numpy(dtype=float)
+        lons_u = pd.to_numeric(df_sub_pts["longitud"], errors="coerce").to_numpy(dtype=float)
+        exts_u = (
+            ext_s_ref.reindex(idx_u).fillna(False).to_numpy(dtype=bool)
+            if ext_s_ref is not None
+            else np.zeros(len(df_sub_pts), dtype=bool)
+        )
+
+        fecha_s = (
+            pd.to_datetime(df_sub_pts["fechaInstalacion"], errors="coerce").dt.strftime("%d/%m/%Y").fillna("")
+            if "fechaInstalacion" in df_sub_pts.columns
+            else pd.Series("", index=idx_u)
+        )
+        nom_s = (
+            df_sub_pts["nombreCliente"].fillna("").astype(str)
+            if "nombreCliente" in df_sub_pts.columns
+            else pd.Series("", index=idx_u)
+        )
+        col_pred_inst = next(
+            (c for c in ["predio_viv", "Predio_Viv", "PREDIO_VIV"] if c in df_sub_pts.columns),
+            None,
+        )
+        pred_s = df_sub_pts[col_pred_inst].fillna("").astype(str) if col_pred_inst else pd.Series("", index=idx_u)
+        dom_s = df_sub_pts["domicilio"].fillna("").astype(str) if "domicilio" in df_sub_pts.columns else pd.Series("", index=idx_u)
+        col_s = df_sub_pts["colonia"].fillna("").astype(str) if "colonia" in df_sub_pts.columns else pd.Series("", index=idx_u)
+        niv_s = df_sub_pts["nivel"].fillna("").astype(str) if "nivel" in df_sub_pts.columns else pd.Series("", index=idx_u)
+        col_ser = next((c for c in ["serieMedidor", "serie"] if c in df_sub_pts.columns), None)
+        ser_s = df_sub_pts[col_ser].fillna("").astype(str) if col_ser else pd.Series("", index=idx_u)
+        lug_s = (
+            df_sub_pts["tipo_instalacion_nombre"].fillna("").astype(str)
+            if "tipo_instalacion_nombre" in df_sub_pts.columns
+            else pd.Series("", index=idx_u)
+        )
+
+        lista_pts = []
+        for la_v, lo_v, es_ex, pv_r, no_v, do_v, co_v, ni_v, se_v, fe_v, lu_v in zip(
+            lats_u,
+            lons_u,
+            exts_u,
+            pred_s.tolist(),
+            nom_s.tolist(),
+            dom_s.tolist(),
+            col_s.tolist(),
+            niv_s.tolist(),
+            ser_s.tolist(),
+            fecha_s.tolist(),
+            lug_s.tolist(),
+        ):
+            if not (np.isfinite(la_v) and np.isfinite(lo_v)):
+                continue
+            pv_n = _normalizar_predio_viv(pv_r)
+            lev_ok = bool(pv_n and pv_n in predios_lev_set and _coord_valida(la_v, lo_v))
+            lista_pts.append({
+                "lat": float(la_v),
+                "lon": float(lo_v),
+                "ext": bool(es_ex),
+                "levantado": lev_ok,
+                "estado_lev": "Levantado" if lev_ok else "NO LEVANTADO",
+                "color": ("#f59e0b" if es_ex else color_miaa_hex) if lev_ok else "#ef4444",
+                "nombre": no_v,
+                "predio": pv_r,
+                "dom": do_v,
+                "col": co_v,
+                "niv": ni_v,
+                "ser": se_v,
+                "fec": fe_v,
+                "lug": lu_v,
+            })
+        return lista_pts
+
     gdf_levantamientos_src = _cargar_levantamientos_cache()
     gdf_predios_lotes_src = _cargar_predios_lotes_cache()
     df_diametros_padron = _cargar_diametros_padron_cache()
@@ -2218,6 +2293,7 @@ with tab_principal:
                 columns=["Colonia_ATL", "Poligono_de_instalacion", "Usuarios_nueva_instalacion", "colonia_key"]
             )
 
+        color_miaa_hex = "#d400ff" if es_oscuro_flag else "#9333ea"
         out = {}
 
         for modo_p in ("Todos", "Miaa", "Externo"):
@@ -2236,9 +2312,11 @@ with tab_principal:
                 ext_m = df_sub["usuarioExterno"].to_numpy(dtype=bool)
                 tot_ext = int(ext_m.sum())
                 tot_miaa = int((~ext_m).sum())
+                ext_s_sub = pd.Series(ext_m, index=df_sub.index)
             else:
                 tot_ext = 0
                 tot_miaa = 0
+                ext_s_sub = pd.Series(False, index=df_sub.index)
 
             tot_inst = len(df_sub)
             pct_av = round((tot_inst / meta_tot_val) * 100, 2) if meta_tot_val > 0 else 0.0
@@ -2287,10 +2365,12 @@ with tab_principal:
                 df_coords = df_sub.iloc[0:0].copy() if not df_sub.empty else pd.DataFrame()
 
             pts_por_pol = {}
+            pts_fuera_pol = []
             pol_js = []
             m_lat_v, m_lon_v = base_map_lat, base_map_lon
 
             if gdf_mr_prep is not None and not gdf_mr_prep.empty:
+                idx_dentro = set()
                 if not df_coords.empty:
                     lats_c = pd.to_numeric(df_coords["latitud"], errors="coerce").to_numpy(dtype=float)
                     lons_c = pd.to_numeric(df_coords["longitud"], errors="coerce").to_numpy(dtype=float)
@@ -2306,62 +2386,18 @@ with tab_principal:
                         predicate="within",
                     )
                     if not joined.empty:
-                        fecha_s = (
-                            pd.to_datetime(joined["fechaInstalacion"], errors="coerce").dt.strftime("%d/%m/%Y").fillna("")
-                            if "fechaInstalacion" in joined.columns
-                            else pd.Series("", index=joined.index)
-                        )
-                        nom_s = joined["nombreCliente"].fillna("").astype(str) if "nombreCliente" in joined.columns else pd.Series("", index=joined.index)
-                        col_pred_inst = next((c for c in ["predio_viv", "Predio_Viv", "PREDIO_VIV"] if c in joined.columns), None)
-                        pred_s = joined[col_pred_inst].fillna("").astype(str) if col_pred_inst else pd.Series("", index=joined.index)
-                        dom_s = joined["domicilio"].fillna("").astype(str) if "domicilio" in joined.columns else pd.Series("", index=joined.index)
-                        col_s = joined["colonia"].fillna("").astype(str) if "colonia" in joined.columns else pd.Series("", index=joined.index)
-                        niv_s = joined["nivel"].fillna("").astype(str) if "nivel" in joined.columns else pd.Series("", index=joined.index)
-                        col_ser = next((c for c in ["serieMedidor", "serie"] if c in joined.columns), None)
-                        ser_s = joined[col_ser].fillna("").astype(str) if col_ser else pd.Series("", index=joined.index)
-                        lug_s = joined["tipo_instalacion_nombre"].fillna("").astype(str) if "tipo_instalacion_nombre" in joined.columns else pd.Series("", index=joined.index)
-                        ext_s = joined["usuarioExterno"].fillna(False).astype(bool) if "usuarioExterno" in joined.columns else pd.Series(False, index=joined.index)
-
-                        color_miaa_hex = "#d400ff" if es_oscuro_flag else "#9333ea"
-
+                        idx_dentro = set(joined.index)
                         for fk, grp in joined.groupby("_fid_key"):
                             grp_u = grp[~grp.index.duplicated(keep="first")]
-                            idx_u = grp_u.index
-                            lats_u = pd.to_numeric(grp_u["latitud"], errors="coerce").to_numpy(dtype=float)
-                            lons_u = pd.to_numeric(grp_u["longitud"], errors="coerce").to_numpy(dtype=float)
-                            exts_u = ext_s.loc[idx_u].to_numpy(dtype=bool)
-                            preds_u = pred_s.loc[idx_u].tolist()
-                            noms_u = nom_s.loc[idx_u].tolist()
-                            doms_u = dom_s.loc[idx_u].tolist()
-                            cols_u = col_s.loc[idx_u].tolist()
-                            nivs_u = niv_s.loc[idx_u].tolist()
-                            sers_u = ser_s.loc[idx_u].tolist()
-                            fecs_u = fecha_s.loc[idx_u].tolist()
-                            lugs_u = lug_s.loc[idx_u].tolist()
+                            pts_por_pol[str(fk)] = _serializar_puntos_inst(
+                                grp_u, ext_s_sub, color_miaa_hex, predios_levantados_set
+                            )
 
-                            lista_pts = []
-                            for la_v, lo_v, es_ex, pv_r, no_v, do_v, co_v, ni_v, se_v, fe_v, lu_v in zip(
-                                lats_u, lons_u, exts_u, preds_u, noms_u, doms_u, cols_u, nivs_u, sers_u, fecs_u, lugs_u
-                            ):
-                                pv_n = _normalizar_predio_viv(pv_r)
-                                lev_ok = bool(pv_n and pv_n in predios_levantados_set and _coord_valida(la_v, lo_v))
-                                lista_pts.append({
-                                    "lat": float(la_v),
-                                    "lon": float(lo_v),
-                                    "ext": bool(es_ex),
-                                    "levantado": lev_ok,
-                                    "estado_lev": "Levantado" if lev_ok else "NO LEVANTADO",
-                                    "color": ("#f59e0b" if es_ex else color_miaa_hex) if lev_ok else "#ef4444",
-                                    "nombre": no_v,
-                                    "predio": pv_r,
-                                    "dom": do_v,
-                                    "col": co_v,
-                                    "niv": ni_v,
-                                    "ser": se_v,
-                                    "fec": fe_v,
-                                    "lug": lu_v,
-                                })
-                            pts_por_pol[str(fk)] = lista_pts
+                    df_fuera = df_coords.loc[~df_coords.index.isin(idx_dentro)]
+                    if not df_fuera.empty:
+                        pts_fuera_pol = _serializar_puntos_inst(
+                            df_fuera, ext_s_sub, color_miaa_hex, predios_levantados_set
+                        )
 
                 gdf_mr_c = gdf_mr_prep.copy()
                 sector_lista, inst_lista, db_lista, porc_lista, color_porc_lista = [], [], [], [], []
@@ -2405,6 +2441,7 @@ with tab_principal:
                         continue
                     pol_js.append({
                         "fid": fk_p,
+                        "es_fuera": False,
                         "lat": float(pt_rep.y),
                         "lon": float(pt_rep.x),
                         "cant": cant_p,
@@ -2420,6 +2457,24 @@ with tab_principal:
                 if not df_coords.empty:
                     m_lat_v = float(df_coords["latitud"].mean())
                     m_lon_v = float(df_coords["longitud"].mean())
+                    pts_fuera_pol = _serializar_puntos_inst(
+                        df_coords, ext_s_sub, color_miaa_hex, predios_levantados_set
+                    )
+
+            if pts_fuera_pol:
+                pol_js.append({
+                    "fid": "__FUERA_POLIGONO__",
+                    "es_fuera": True,
+                    "lat": float(m_lat_v),
+                    "lon": float(m_lon_v),
+                    "cant": len(pts_fuera_pol),
+                    "porc": 0.0,
+                    "badge": "",
+                    "color": "#64748b",
+                    "puntos": pts_fuera_pol,
+                    "levantamientos": [],
+                    "lotes_geojson": None,
+                })
 
             api_key = "cb1_26ji_1_864817f3cb73c0bdbe0daccd"
             badge_bg = "#1e3a5f" if not es_oscuro_flag else "#0f2942"
@@ -2776,6 +2831,8 @@ with tab_principal:
                     const fgBadges = L.layerGroup().addTo(map);
                     const fgExtActivo = L.layerGroup().addTo(map);
                     const fgMiaaActivo = L.layerGroup().addTo(map);
+                    const fgExtFuera = L.layerGroup().addTo(map);
+                    const fgMiaaFuera = L.layerGroup().addTo(map);
                     const fgLevActivo = L.layerGroup();
                     const fgBusquedaPin = L.layerGroup().addTo(map);
 
@@ -2884,10 +2941,13 @@ with tab_principal:
                             mostrarToast(`No se encontró instalación para "${{raw.trim()}}".`, true);
                             return;
                         }}
-                        const grpTarget = match.ext ? fgExtActivo : fgMiaaActivo;
+                        const grpTarget = match.esFuera
+                            ? (match.ext ? fgExtFuera : fgMiaaFuera)
+                            : (match.ext ? fgExtActivo : fgMiaaActivo);
                         enfocarResultado(match, match.popupHtml, grpTarget);
                         const origenTxt = match.ext ? 'Externo' : 'MIAA';
-                        mostrarToast(`Instalación (${{origenTxt}}) encontrada: ${{match.predio || match.serie || match.nombre}}`, false);
+                        const zonaTxt = match.esFuera ? ' · Fuera de polígono' : '';
+                        mostrarToast(`Instalación (${{origenTxt}}${{zonaTxt}}) encontrada: ${{match.predio || match.serie || match.nombre}}`, false);
                     }}
 
                     if (colGeojson) {{
@@ -3007,11 +3067,12 @@ with tab_principal:
                     }}
 
                     poligonosData.forEach(function(p) {{
+                        const esFuera = !!p.es_fuera;
                         const grpExt = L.layerGroup();
                         const grpMiaa = L.layerGroup();
                         const grpLev = L.layerGroup();
 
-                        if (!polCenterMap[p.fid] && p.lat !== undefined && p.lon !== undefined) {{
+                        if (!esFuera && !polCenterMap[p.fid] && p.lat !== undefined && p.lon !== undefined) {{
                             polCenterMap[p.fid] = L.latLng(p.lat, p.lon);
                         }}
 
@@ -3022,9 +3083,10 @@ with tab_principal:
                         (p.puntos || []).forEach(function(pt) {{
                             const colorEstado = pt.levantado ? '#16a34a' : '#ef4444';
                             const origenLabel = pt.ext ? 'Externo' : 'MIAA';
+                            const zonaLabel = esFuera ? ' (Fuera de polígono)' : '';
                             const popupHtml =
                                 `<div style="font-size:11px;line-height:1.4;color:{_theme_snap["popup_text"]};">` +
-                                `<b>Información del Servicio (${{origenLabel}})</b><br>` +
+                                `<b>Información del Servicio (${{origenLabel}}${{zonaLabel}})</b><br>` +
                                 `<b>Levantamiento:</b> <span style="color:${{colorEstado}};font-weight:700;">${{pt.estado_lev}}</span><br>` +
                                 `<b>Nombre:</b> ${{pt.nombre}}<br>` +
                                 `<b>Número de Predio:</b> ${{pt.predio}}<br>` +
@@ -3043,19 +3105,30 @@ with tab_principal:
                                 fillOpacity: 0.92,
                                 weight: pt.levantado ? 1 : 1.5
                             }}).bindPopup(popupHtml, {{ maxWidth: 280 }});
-                            if (pt.ext) cm.addTo(grpExt);
-                            else cm.addTo(grpMiaa);
+
+                            if (esFuera) {{
+                                if (pt.ext) cm.addTo(fgExtFuera);
+                                else cm.addTo(fgMiaaFuera);
+                            }} else {{
+                                if (pt.ext) cm.addTo(grpExt);
+                                else cm.addTo(grpMiaa);
+                            }}
 
                             indiceInstalaciones.push({{
                                 lat: pt.lat,
                                 lon: pt.lon,
                                 ext: !!pt.ext,
+                                esFuera: esFuera,
                                 predio: pt.predio || '',
                                 serie: pt.ser || '',
                                 nombre: pt.nombre || '',
                                 popupHtml: popupHtml
                             }});
                         }});
+
+                        if (esFuera) {{
+                            return;
+                        }}
 
                         (p.levantamientos || []).forEach(function(lv) {{
                             const predV = lv.predio || 'N/D';
@@ -3111,6 +3184,7 @@ with tab_principal:
 
                     setTimeout(function() {{
                         poligonosData.forEach(function(p) {{
+                            if (p.es_fuera) return;
                             const el = document.getElementById('badge_' + p.fid);
                             if (el) badgeElMap[p.fid] = el;
                         }});
@@ -3150,6 +3224,7 @@ with tab_principal:
                         fgLevActivo.clearLayers();
                         fgLotesActivo.clearLayers();
                         poligonosData.forEach(function(p) {{
+                            if (p.es_fuera) return;
                             if (ptsExtLayerMap[p.fid]) {{
                                 ptsExtLayerMap[p.fid].eachLayer(function(l) {{ fgExtActivo.addLayer(l); }});
                             }}
@@ -3160,6 +3235,8 @@ with tab_principal:
                                 ptsLevLayerMap[p.fid].eachLayer(function(l) {{ fgLevActivo.addLayer(l); }});
                             }}
                         }});
+                        if (!map.hasLayer(fgExtFuera)) map.addLayer(fgExtFuera);
+                        if (!map.hasLayer(fgMiaaFuera)) map.addLayer(fgMiaaFuera);
                         document.getElementById('btnResetPts').style.display = 'block';
                     }}
 
@@ -3215,7 +3292,9 @@ with tab_principal:
                             "Levantamientos": fgLevActivo,
                             "Conteo por Polígono": fgBadges,
                             "Instalaciones Externo": fgExtActivo,
-                            "Instalaciones MIAA": fgMiaaActivo
+                            "Instalaciones MIAA": fgMiaaActivo,
+                            "Fuera Polígono (Externo)": fgExtFuera,
+                            "Fuera Polígono (MIAA)": fgMiaaFuera
                         }},
                         {{ position: 'topleft' }}
                     ).addTo(map);
