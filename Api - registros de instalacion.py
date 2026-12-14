@@ -922,7 +922,7 @@ def get_poligonos_inst_mr_pg():
             "Medidores",
             area_km2,
             vertice
-        FROM "Usuarios"."Poligono_inst_MR — colonias_mr60k"
+        FROM "Medidores"."Poligono_inst_MR — colonias_mr60k"
         WHERE geom IS NOT NULL
     """
     query_sin_esquema = """
