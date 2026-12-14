@@ -2024,7 +2024,7 @@ with tab_principal:
         sql_lotes = (
             'SELECT id, "Sector_comercial", '
             'ST_SimplifyPreserveTopology(ST_Transform(geom, 4326), 0.000005) AS geom '
-            'FROM "Usuarios"."Predios_MR60ZLINK" '
+            'FROM "Medidores"."Predios_MR60ZLINK" '
             'WHERE geom IS NOT NULL'
         )
         try:
@@ -2034,7 +2034,7 @@ with tab_principal:
         except Exception:
             pass
         try:
-            return gpd.read_postgis('SELECT id, "Sector_comercial", geom FROM "Usuarios"."Predios_MR60ZLINK" WHERE geom IS NOT NULL', eng, geom_col="geom")
+            return gpd.read_postgis('SELECT id, "Sector_comercial", geom FROM "Medidores"."Predios_MR60ZLINK" WHERE geom IS NOT NULL', eng, geom_col="geom")
         except Exception:
             return None
 
