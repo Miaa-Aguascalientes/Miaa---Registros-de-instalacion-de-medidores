@@ -3548,6 +3548,8 @@ with tab_principal:
         "card_bg": THEME["card_bg"],
         "text": THEME["text"],
         "border": THEME["border"],
+        "border_soft": THEME.get("border_soft", THEME["border"]),
+        "text_muted": THEME.get("text_muted", THEME["text"]),
         "popup_bg": THEME["popup_bg"],
         "popup_text": THEME["popup_text"],
         "popup_border": THEME["popup_border"],
@@ -3575,6 +3577,74 @@ with tab_principal:
         theme_snapshot,
     )
 
+    st.markdown(
+        """
+        <style>
+        .kpi-grid-8 {
+            display: grid;
+            grid-template-columns: repeat(8, minmax(0, 1fr));
+            gap: clamp(6px, 0.7vw, 12px);
+            width: 100%;
+            margin-bottom: 8px;
+        }
+        @media (max-width: 1360px) {
+            .kpi-grid-8 {
+                grid-template-columns: repeat(4, minmax(0, 1fr));
+            }
+        }
+        @media (max-width: 680px) {
+            .kpi-grid-8 {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+        }
+        .kpi-card-resp {
+            min-width: 0;
+            display: flex;
+            align-items: center;
+            gap: clamp(6px, 0.65vw, 12px);
+            padding: clamp(8px, 0.8vw, 13px) clamp(8px, 0.9vw, 14px);
+            border-radius: 10px;
+            box-sizing: border-box;
+            overflow: hidden;
+        }
+        .kpi-icon-resp {
+            flex-shrink: 0;
+            font-size: clamp(15px, 1.35vw, 24px);
+            line-height: 1;
+        }
+        .kpi-body-resp {
+            min-width: 0;
+            flex: 1 1 auto;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            text-align: center;
+        }
+        .kpi-title-resp {
+            width: 100%;
+            font-size: clamp(8px, 0.68vw, 11px);
+            font-weight: 700;
+            letter-spacing: 0.03em;
+            line-height: 1.2;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .kpi-value-resp {
+            width: 100%;
+            margin-top: 2px;
+            font-size: clamp(13px, 1.25vw, 22px);
+            font-weight: 800;
+            line-height: 1.15;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
     def _pintar_dashboard_unico(modo_sel):
         est = paquete_modos[modo_sel]
 
@@ -3593,49 +3663,33 @@ with tab_principal:
         else:
             df_vista_prin = df_filtrado
 
-        k1, k2, k3, k4, k5, k6, k7, k8 = st.columns(8)
-        with k1:
-            st.markdown(
-                render_metric_card("Meta Total", f"{meta_total:,}", "fa-solid fa-bullseye", "#0284c7"),
-                unsafe_allow_html=True,
-            )
-        with k2:
-            st.markdown(
-                render_metric_card("Instalados", f"{est['tot_inst']:,}", "fa-solid fa-circle-check", "#16a34a"),
-                unsafe_allow_html=True,
-            )
-        with k3:
-            st.markdown(
-                render_metric_card("Instalados Externo", f"{est['tot_ext']:,}", "fa-solid fa-hard-hat", "#d97706"),
-                unsafe_allow_html=True,
-            )
-        with k4:
-            st.markdown(
-                render_metric_card("Instalados MIAA", f"{est['tot_miaa']:,}", "fa-solid fa-building-user", "#9333ea"),
-                unsafe_allow_html=True,
-            )
-        with k5:
-            st.markdown(
-                render_metric_card("AVANCE DE INT", f"{est['pct_av']}%", "fa-solid fa-chart-pie", "#e11d48"),
-                unsafe_allow_html=True,
-            )
-        with k6:
-            st.markdown(
-                render_metric_card("Levantamientos", f"{est['tot_lev']:,}", "fa-solid fa-map-location-dot", "#0d9488"),
-                unsafe_allow_html=True,
-            )
-        with k7:
-            st.markdown(
-                render_metric_card("AVANCE DE LEV", f"{est['pct_av_lev']}%", "fa-solid fa-percent", "#2563eb"),
-                unsafe_allow_html=True,
-            )
-        with k8:
-            st.markdown(
-                render_metric_card("Sin Coordenadas", f"{est['sin_crd']:,}", "fa-solid fa-triangle-exclamation", "#64748b"),
-                unsafe_allow_html=True,
+        tarjetas_kpi = [
+            ("META TOTAL", f"{meta_total:,}", "fa-solid fa-bullseye", "#0284c7"),
+            ("INSTALADOS", f"{est['tot_inst']:,}", "fa-solid fa-circle-check", "#16a34a"),
+            ("INSTALADOS EXTERNOS", f"{est['tot_ext']:,}", "fa-solid fa-hard-hat", "#d97706"),
+            ("INSTALADOS MIAA", f"{est['tot_miaa']:,}", "fa-solid fa-building-user", "#9333ea"),
+            ("AVANCE DE INT", f"{est['pct_av']}%", "fa-solid fa-chart-pie", "#e11d48"),
+            ("LEVANTAMIENTOS", f"{est['tot_lev']:,}", "fa-solid fa-map-location-dot", "#0d9488"),
+            ("AVANCE DE LEV", f"{est['pct_av_lev']}%", "fa-solid fa-percent", "#2563eb"),
+            ("SIN COORDENADAS", f"{est['sin_crd']:,}", "fa-solid fa-triangle-exclamation", "#64748b"),
+        ]
+
+        items_html = []
+        for titulo_k, valor_k, icono_k, color_k in tarjetas_kpi:
+            items_html.append(
+                f'<div class="kpi-card-resp" style="background:{theme_snapshot["card_bg"]};border:1px solid {theme_snapshot["border"]};border-left:4px solid {color_k};">'
+                f'<i class="{icono_k} kpi-icon-resp" style="color:{color_k};"></i>'
+                f'<div class="kpi-body-resp">'
+                f'<div class="kpi-title-resp" title="{titulo_k}" style="color:{theme_snapshot["text_muted"]};">{titulo_k}</div>'
+                f'<div class="kpi-value-resp" title="{valor_k}" style="color:{theme_snapshot["text"]};">{valor_k}</div>'
+                f'</div>'
+                f'</div>'
             )
 
-        st.markdown("<div style='margin-bottom: 8px;'></div>", unsafe_allow_html=True)
+        st.markdown(
+            f'<div class="kpi-grid-8">{"".join(items_html)}</div>',
+            unsafe_allow_html=True,
+        )
 
         col_mapa_izq, col_grid_der = st.columns([1.45, 1.55], gap="medium")
 
@@ -3817,9 +3871,9 @@ with tab_principal:
                         f"<div style='display:flex; justify-content:space-between; align-items:center; margin-bottom:2px;'>"
                         f"<div>"
                         f"<p class='section-title' style='margin:0;'>Medidores Instalados por Diámetro</p>"
-                        f"<div style='font-size:9.5px; color:{THEME['text_muted']};'>Diámetro según _Fecha_instalacion</div>"
+                        f"<div style='font-size:9.5px; color:{theme_snapshot['text_muted']};'>Diámetro según _Fecha_instalacion</div>"
                         f"</div>"
-                        f"<span style='font-size:12px; color:{THEME['text_muted']};'><i class='fa-solid fa-gauge-high'></i></span>"
+                        f"<span style='font-size:12px; color:{theme_snapshot['text_muted']};'><i class='fa-solid fa-gauge-high'></i></span>"
                         f"</div>",
                         unsafe_allow_html=True,
                     )
@@ -3849,7 +3903,7 @@ with tab_principal:
                             fig_diam,
                             annotations=[
                                 dict(
-                                    text=f"<b>{diam_total_global:,}</b><br><span style='font-size:9px;color:{THEME['text_muted']}'>medidores</span>",
+                                    text=f"<b>{diam_total_global:,}</b><br><span style='font-size:9px;color:{theme_snapshot['text_muted']}'>medidores</span>",
                                     x=0.5,
                                     y=0.5,
                                     font=dict(size=13.5, color=THEME["plotly_font"]),
@@ -3871,12 +3925,12 @@ with tab_principal:
                         for idx_d, (lbl_d, val_d) in enumerate(zip(diam_labels_global, diam_vals_global)):
                             c_dot = paleta_diam[idx_d % len(paleta_diam)]
                             filas_diam_html.append(
-                                f'<div style="display:flex; justify-content:space-between; align-items:center; padding:4px 4px; border-bottom:1px solid {THEME["border_soft"]}; font-size:11px;">'
-                                f'<div style="display:flex; align-items:center; gap:6px; color:{THEME["text"]}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">'
+                                f'<div style="display:flex; justify-content:space-between; align-items:center; padding:4px 4px; border-bottom:1px solid {theme_snapshot["border_soft"]}; font-size:11px;">'
+                                f'<div style="display:flex; align-items:center; gap:6px; color:{theme_snapshot["text"]}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">'
                                 f'<span style="width:8px; height:8px; border-radius:50%; background:{c_dot}; display:inline-block; flex-shrink:0;"></span>'
                                 f'<span>{lbl_d}</span>'
                                 f'</div>'
-                                f'<span style="font-weight:700; color:{THEME["text"]}; margin-left:6px;">{int(val_d):,}</span>'
+                                f'<span style="font-weight:700; color:{theme_snapshot["text"]}; margin-left:6px;">{int(val_d):,}</span>'
                                 f'</div>'
                             )
                         st.markdown(
@@ -3921,7 +3975,6 @@ with tab_principal:
         _fragmento_principal(filtro_personal_prin)
     else:
         _pintar_dashboard_unico(filtro_personal_prin)
-
 
         
 # ------------------------------------------------------------------------------
