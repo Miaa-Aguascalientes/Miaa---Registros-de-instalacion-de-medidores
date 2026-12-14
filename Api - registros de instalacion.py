@@ -2483,6 +2483,7 @@ with tab_principal:
             tile_dark = f"https://{{s}}.basemaps.cartocdn.com/dark_all/{{z}}/{{x}}/{{y}}.png?key={api_key}"
             tile_sat = "https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}"
             tile_light = f"https://{{s}}.basemaps.cartocdn.com/rastertiles/light_all/{{z}}/{{x}}/{{y}}.png?key={api_key}"
+            cache_scope_id = f"miaa_inst_{modo_p}_{firma_df}_{firma_mr}_{'dark' if es_oscuro_flag else 'light'}"
 
             mapa_html = f"""
             <!DOCTYPE html>
@@ -2703,6 +2704,9 @@ with tab_principal:
                     <button id="btnResetPts" class="btn-map-action" onclick="togglePoligono(null, null, false)">
                         ✖ Ocultar puntos
                     </button>
+                    <button id="btnClearBrowserCache" class="btn-map-action" title="Borrar caché de puntos en el navegador y recargar" onclick="limpiarCacheNavegador()">
+                        🗑 Limpiar caché puntos
+                    </button>
                 </div>
                 <script>
                     const canvasRenderer = L.canvas({{ padding: 0.5 }});
@@ -2797,6 +2801,142 @@ with tab_principal:
                         document.getElementById('btnFsMap').innerHTML = active ? '✕' : '⛶';
                         setTimeout(function() {{ map.invalidateSize(); }}, 120);
                     }});
+
+                    const CACHE_SCOPE = '{cache_scope_id}';
+                    const IDB_NAME = 'miaa_instalaciones_cache_v1';
+                    const IDB_STORE = 'puntos_inst';
+
+                    function construirFirmaPunto(pt, fid, esFuera) {{
+                        const zona = esFuera ? 'FUERA' : String(fid || 'N/D');
+                        const ser = String(pt.ser || '').trim().toUpperCase();
+                        const pred = String(pt.predio || '').trim().toUpperCase();
+                        const fec = String(pt.fec || '').trim();
+                        const lat = Number(pt.lat).toFixed(6);
+                        const lon = Number(pt.lon).toFixed(6);
+                        const extFlag = pt.ext ? '1' : '0';
+                        const levFlag = pt.levantado ? '1' : '0';
+                        return `${{zona}}|${{ser}}|${{pred}}|${{fec}}|${{lat}}|${{lon}}|${{extFlag}}|${{levFlag}}`;
+                    }}
+
+                    function abrirIdbCache() {{
+                        return new Promise(function(resolve) {{
+                            if (!window.indexedDB) {{
+                                resolve(null);
+                                return;
+                            }}
+                            try {{
+                                const req = indexedDB.open(IDB_NAME, 1);
+                                req.onupgradeneeded = function(ev) {{
+                                    const db = ev.target.result;
+                                    if (!db.objectStoreNames.contains(IDB_STORE)) {{
+                                        db.createObjectStore(IDB_STORE, {{ keyPath: 'uid' }});
+                                    }}
+                                }};
+                                req.onsuccess = function(ev) {{ resolve(ev.target.result); }};
+                                req.onerror = function() {{ resolve(null); }};
+                            }} catch (e) {{
+                                resolve(null);
+                            }}
+                        }});
+                    }}
+
+                    function leerCacheScope(db) {{
+                        return new Promise(function(resolve) {{
+                            const mapCache = new Map();
+                            try {{
+                                const lsRaw = localStorage.getItem('ls_' + CACHE_SCOPE);
+                                if (lsRaw) {{
+                                    const arrLs = JSON.parse(lsRaw);
+                                    if (Array.isArray(arrLs)) {{
+                                        arrLs.forEach(function(item) {{
+                                            if (item && item.uid) mapCache.set(item.uid, item);
+                                        }});
+                                    }}
+                                }}
+                            }} catch (e) {{}}
+
+                            if (!db) {{
+                                resolve(mapCache);
+                                return;
+                            }}
+                            try {{
+                                const tx = db.transaction(IDB_STORE, 'readonly');
+                                const store = tx.objectStore(IDB_STORE);
+                                const idx = store.openCursor();
+                                idx.onsuccess = function(ev) {{
+                                    const cur = ev.target.result;
+                                    if (cur) {{
+                                        const val = cur.value;
+                                        if (val && val.scope === CACHE_SCOPE && val.uid) {{
+                                            mapCache.set(val.uid, val);
+                                        }}
+                                        cur.continue();
+                                    }} else {{
+                                        resolve(mapCache);
+                                    }}
+                                }};
+                                idx.onerror = function() {{ resolve(mapCache); }};
+                            }} catch (e) {{
+                                resolve(mapCache);
+                            }}
+                        }});
+                    }}
+
+                    function guardarNuevosEnCache(db, nuevosRegistros) {{
+                        if (!nuevosRegistros || nuevosRegistros.length === 0) return;
+                        try {{
+                            const lsKey = 'ls_' + CACHE_SCOPE;
+                            const prevArr = JSON.parse(localStorage.getItem(lsKey) || '[]');
+                            const mergedMap = new Map();
+                            if (Array.isArray(prevArr)) {{
+                                prevArr.forEach(function(r) {{
+                                    if (r && r.uid) mergedMap.set(r.uid, r);
+                                }});
+                            }}
+                            nuevosRegistros.forEach(function(r) {{
+                                mergedMap.set(r.uid, r);
+                            }});
+                            localStorage.setItem(lsKey, JSON.stringify(Array.from(mergedMap.values())));
+                        }} catch (e) {{}}
+
+                        if (!db) return;
+                        try {{
+                            const tx = db.transaction(IDB_STORE, 'readwrite');
+                            const store = tx.objectStore(IDB_STORE);
+                            nuevosRegistros.forEach(function(rec) {{
+                                store.put(rec);
+                            }});
+                        }} catch (e) {{}}
+                    }}
+
+                    function limpiarCacheNavegador() {{
+                        try {{
+                            localStorage.removeItem('ls_' + CACHE_SCOPE);
+                        }} catch (e) {{}}
+                        if (window.indexedDB) {{
+                            try {{
+                                const req = indexedDB.open(IDB_NAME, 1);
+                                req.onsuccess = function(ev) {{
+                                    const db = ev.target.result;
+                                    const tx = db.transaction(IDB_STORE, 'readwrite');
+                                    const store = tx.objectStore(IDB_STORE);
+                                    const curReq = store.openCursor();
+                                    curReq.onsuccess = function(cEv) {{
+                                        const cur = cEv.target.result;
+                                        if (cur) {{
+                                            if (cur.value && cur.value.scope === CACHE_SCOPE) {{
+                                                cur.delete();
+                                            }}
+                                            cur.continue();
+                                        }} else {{
+                                            mostrarToast('Caché de puntos limpiada. Recargando...', false);
+                                            window.location.reload();
+                                        }}
+                                    }};
+                                }};
+                            }} catch (e) {{}}
+                        }}
+                    }}
 
                     const polGeojson = {gdf_geojson_str};
                     const colGeojson = {col_geojson_str};
@@ -3066,129 +3206,169 @@ with tab_principal:
                         }}).addTo(fgPorcInst);
                     }}
 
-                    poligonosData.forEach(function(p) {{
-                        const esFuera = !!p.es_fuera;
-                        const grpExt = L.layerGroup();
-                        const grpMiaa = L.layerGroup();
-                        const grpLev = L.layerGroup();
+                    function crearMarkerInstalacion(pt, esFuera) {{
+                        const colorEstado = pt.levantado ? '#16a34a' : '#ef4444';
+                        const origenLabel = pt.ext ? 'Externo' : 'MIAA';
+                        const zonaLabel = esFuera ? ' (Fuera de polígono)' : '';
+                        const popupHtml =
+                            `<div style="font-size:11px;line-height:1.4;color:{_theme_snap["popup_text"]};">` +
+                            `<b>Información del Servicio (${{origenLabel}}${{zonaLabel}})</b><br>` +
+                            `<b>Levantamiento:</b> <span style="color:${{colorEstado}};font-weight:700;">${{pt.estado_lev}}</span><br>` +
+                            `<b>Nombre:</b> ${{pt.nombre}}<br>` +
+                            `<b>Número de Predio:</b> ${{pt.predio}}<br>` +
+                            `<b>Domicilio:</b> ${{pt.dom}}<br>` +
+                            `<b>Colonia:</b> ${{pt.col}}<br>` +
+                            `<b>Nivel:</b> ${{pt.niv}}<br>` +
+                            `<b>Serie del Medidor:</b> ${{pt.ser}}<br>` +
+                            `<b>Fecha de Instalación:</b> ${{pt.fec}}<br>` +
+                            `<b>Lugar de Instalación:</b> ${{pt.lug}}` +
+                            `</div>`;
+                        const cm = L.circleMarker([pt.lat, pt.lon], {{
+                            renderer: canvasRenderer,
+                            radius: pt.levantado ? 3.5 : 4.5,
+                            color: pt.color,
+                            fillColor: pt.color,
+                            fillOpacity: 0.92,
+                            weight: pt.levantado ? 1 : 1.5
+                        }}).bindPopup(popupHtml, {{ maxWidth: 280 }});
 
-                        if (!esFuera && !polCenterMap[p.fid] && p.lat !== undefined && p.lon !== undefined) {{
-                            polCenterMap[p.fid] = L.latLng(p.lat, p.lon);
-                        }}
+                        return {{ cm: cm, popupHtml: popupHtml }};
+                    }}
 
-                        if (p.lotes_geojson) {{
-                            lotesGeojsonMap[p.fid] = p.lotes_geojson;
-                        }}
+                    async function inicializarPoligonosYCache() {{
+                        const db = await abrirIdbCache();
+                        const cacheExistente = await leerCacheScope(db);
+                        const nuevosParaCache = [];
+                        let countCacheados = 0;
+                        let countNuevos = 0;
 
-                        (p.puntos || []).forEach(function(pt) {{
-                            const colorEstado = pt.levantado ? '#16a34a' : '#ef4444';
-                            const origenLabel = pt.ext ? 'Externo' : 'MIAA';
-                            const zonaLabel = esFuera ? ' (Fuera de polígono)' : '';
-                            const popupHtml =
-                                `<div style="font-size:11px;line-height:1.4;color:{_theme_snap["popup_text"]};">` +
-                                `<b>Información del Servicio (${{origenLabel}}${{zonaLabel}})</b><br>` +
-                                `<b>Levantamiento:</b> <span style="color:${{colorEstado}};font-weight:700;">${{pt.estado_lev}}</span><br>` +
-                                `<b>Nombre:</b> ${{pt.nombre}}<br>` +
-                                `<b>Número de Predio:</b> ${{pt.predio}}<br>` +
-                                `<b>Domicilio:</b> ${{pt.dom}}<br>` +
-                                `<b>Colonia:</b> ${{pt.col}}<br>` +
-                                `<b>Nivel:</b> ${{pt.niv}}<br>` +
-                                `<b>Serie del Medidor:</b> ${{pt.ser}}<br>` +
-                                `<b>Fecha de Instalación:</b> ${{pt.fec}}<br>` +
-                                `<b>Lugar de Instalación:</b> ${{pt.lug}}` +
-                                `</div>`;
-                            const cm = L.circleMarker([pt.lat, pt.lon], {{
-                                renderer: canvasRenderer,
-                                radius: pt.levantado ? 3.5 : 4.5,
-                                color: pt.color,
-                                fillColor: pt.color,
-                                fillOpacity: 0.92,
-                                weight: pt.levantado ? 1 : 1.5
-                            }}).bindPopup(popupHtml, {{ maxWidth: 280 }});
+                        poligonosData.forEach(function(p) {{
+                            const esFuera = !!p.es_fuera;
+                            const grpExt = L.layerGroup();
+                            const grpMiaa = L.layerGroup();
+                            const grpLev = L.layerGroup();
 
-                            if (esFuera) {{
-                                if (pt.ext) cm.addTo(fgExtFuera);
-                                else cm.addTo(fgMiaaFuera);
-                            }} else {{
-                                if (pt.ext) cm.addTo(grpExt);
-                                else cm.addTo(grpMiaa);
+                            if (!esFuera && !polCenterMap[p.fid] && p.lat !== undefined && p.lon !== undefined) {{
+                                polCenterMap[p.fid] = L.latLng(p.lat, p.lon);
                             }}
 
-                            indiceInstalaciones.push({{
-                                lat: pt.lat,
-                                lon: pt.lon,
-                                ext: !!pt.ext,
-                                esFuera: esFuera,
-                                predio: pt.predio || '',
-                                serie: pt.ser || '',
-                                nombre: pt.nombre || '',
-                                popupHtml: popupHtml
+                            if (p.lotes_geojson) {{
+                                lotesGeojsonMap[p.fid] = p.lotes_geojson;
+                            }}
+
+                            (p.puntos || []).forEach(function(pt) {{
+                                const uid = construirFirmaPunto(pt, p.fid, esFuera);
+                                const yaEnCache = cacheExistente.has(uid);
+                                const payloadPt = yaEnCache ? cacheExistente.get(uid).pt : pt;
+                                if (yaEnCache) {{
+                                    countCacheados += 1;
+                                }} else {{
+                                    countNuevos += 1;
+                                    nuevosParaCache.push({{
+                                        uid: uid,
+                                        scope: CACHE_SCOPE,
+                                        fid: String(p.fid),
+                                        esFuera: esFuera,
+                                        pt: payloadPt
+                                    }});
+                                }}
+
+                                const built = crearMarkerInstalacion(payloadPt, esFuera);
+                                if (esFuera) {{
+                                    if (payloadPt.ext) built.cm.addTo(fgExtFuera);
+                                    else built.cm.addTo(fgMiaaFuera);
+                                }} else {{
+                                    if (payloadPt.ext) built.cm.addTo(grpExt);
+                                    else built.cm.addTo(grpMiaa);
+                                }}
+
+                                indiceInstalaciones.push({{
+                                    uid: uid,
+                                    lat: payloadPt.lat,
+                                    lon: payloadPt.lon,
+                                    ext: !!payloadPt.ext,
+                                    esFuera: esFuera,
+                                    predio: payloadPt.predio || '',
+                                    serie: payloadPt.ser || '',
+                                    nombre: payloadPt.nombre || '',
+                                    popupHtml: built.popupHtml
+                                }});
+                            }});
+
+                            if (esFuera) {{
+                                return;
+                            }}
+
+                            (p.levantamientos || []).forEach(function(lv) {{
+                                const predV = lv.predio || 'N/D';
+                                const serV = lv.serie || 'N/D';
+                                const domV = lv.domicilio || 'N/D';
+                                const colV = lv.colonia || 'N/D';
+                                const fecV = lv.fecha || 'N/D';
+                                const popLev =
+                                    `<div class="pol-popup-grid">` +
+                                    `<div class="pol-popup-title">Levantamiento (Predio_Viv: ${{predV}})</div>` +
+                                    filaPopup('Predio_Viv', predV) +
+                                    filaPopup('Serie', serV) +
+                                    filaPopup('Domicilio', domV) +
+                                    filaPopup('Colonia', colV) +
+                                    filaPopup('Fecha', fecV) +
+                                    `</div>`;
+                                const cmLev = L.circleMarker([lv.lat, lv.lon], {{
+                                    renderer: canvasRenderer,
+                                    radius: 4,
+                                    color: '#059669',
+                                    fillColor: '#10b981',
+                                    fillOpacity: 0.92,
+                                    weight: 1.3
+                                }}).bindPopup(popLev, {{ maxWidth: 290 }});
+                                cmLev.addTo(grpLev);
+
+                                indiceLevantamientos.push({{
+                                    lat: lv.lat,
+                                    lon: lv.lon,
+                                    predio: lv.predio || '',
+                                    serie: lv.serie || '',
+                                    popupHtml: popLev
+                                }});
+                            }});
+
+                            ptsExtLayerMap[p.fid] = grpExt;
+                            ptsMiaaLayerMap[p.fid] = grpMiaa;
+                            ptsLevLayerMap[p.fid] = grpLev;
+
+                            const icon = L.divIcon({{
+                                className: '',
+                                html: `<div id="badge_${{p.fid}}" class="pol-badge-circle">${{p.badge}}</div>`,
+                                iconSize: [0, 0],
+                                iconAnchor: [0, 0]
+                            }});
+
+                            const mk = L.marker([p.lat, p.lon], {{ icon: icon, zIndexOffset: 500 }}).addTo(fgBadges);
+                            mk.on('click', function(e) {{
+                                L.DomEvent.stopPropagation(e);
+                                togglePoligono(p.fid, polCenterMap[p.fid] || null, false);
                             }});
                         }});
 
-                        if (esFuera) {{
-                            return;
+                        guardarNuevosEnCache(db, nuevosParaCache);
+
+                        setTimeout(function() {{
+                            poligonosData.forEach(function(p) {{
+                                if (p.es_fuera) return;
+                                const el = document.getElementById('badge_' + p.fid);
+                                if (el) badgeElMap[p.fid] = el;
+                            }});
+                        }}, 50);
+
+                        if (countCacheados > 0 && countNuevos > 0) {{
+                            mostrarToast(`Caché: ${{countCacheados.toLocaleString()}} puntos · Nuevos: ${{countNuevos.toLocaleString()}}`, false);
+                        }} else if (countCacheados > 0 && countNuevos === 0) {{
+                            mostrarToast(`Cargados desde caché del navegador: ${{countCacheados.toLocaleString()}} puntos`, false);
                         }}
+                    }}
 
-                        (p.levantamientos || []).forEach(function(lv) {{
-                            const predV = lv.predio || 'N/D';
-                            const serV = lv.serie || 'N/D';
-                            const domV = lv.domicilio || 'N/D';
-                            const colV = lv.colonia || 'N/D';
-                            const fecV = lv.fecha || 'N/D';
-                            const popLev =
-                                `<div class="pol-popup-grid">` +
-                                `<div class="pol-popup-title">Levantamiento (Predio_Viv: ${{predV}})</div>` +
-                                filaPopup('Predio_Viv', predV) +
-                                filaPopup('Serie', serV) +
-                                filaPopup('Domicilio', domV) +
-                                filaPopup('Colonia', colV) +
-                                filaPopup('Fecha', fecV) +
-                                `</div>`;
-                            const cmLev = L.circleMarker([lv.lat, lv.lon], {{
-                                renderer: canvasRenderer,
-                                radius: 4,
-                                color: '#059669',
-                                fillColor: '#10b981',
-                                fillOpacity: 0.92,
-                                weight: 1.3
-                            }}).bindPopup(popLev, {{ maxWidth: 290 }});
-                            cmLev.addTo(grpLev);
-
-                            indiceLevantamientos.push({{
-                                lat: lv.lat,
-                                lon: lv.lon,
-                                predio: lv.predio || '',
-                                serie: lv.serie || '',
-                                popupHtml: popLev
-                            }});
-                        }});
-
-                        ptsExtLayerMap[p.fid] = grpExt;
-                        ptsMiaaLayerMap[p.fid] = grpMiaa;
-                        ptsLevLayerMap[p.fid] = grpLev;
-
-                        const icon = L.divIcon({{
-                            className: '',
-                            html: `<div id="badge_${{p.fid}}" class="pol-badge-circle">${{p.badge}}</div>`,
-                            iconSize: [0, 0],
-                            iconAnchor: [0, 0]
-                        }});
-
-                        const mk = L.marker([p.lat, p.lon], {{ icon: icon, zIndexOffset: 500 }}).addTo(fgBadges);
-                        mk.on('click', function(e) {{
-                            L.DomEvent.stopPropagation(e);
-                            togglePoligono(p.fid, polCenterMap[p.fid] || null, false);
-                        }});
-                    }});
-
-                    setTimeout(function() {{
-                        poligonosData.forEach(function(p) {{
-                            if (p.es_fuera) return;
-                            const el = document.getElementById('badge_' + p.fid);
-                            if (el) badgeElMap[p.fid] = el;
-                        }});
-                    }}, 50);
+                    inicializarPoligonosYCache();
 
                     function renderPuntosActivos(fid) {{
                         fgExtActivo.clearLayers();
@@ -3741,6 +3921,7 @@ with tab_principal:
         _fragmento_principal(filtro_personal_prin)
     else:
         _pintar_dashboard_unico(filtro_personal_prin)
+
 
         
 # ------------------------------------------------------------------------------
