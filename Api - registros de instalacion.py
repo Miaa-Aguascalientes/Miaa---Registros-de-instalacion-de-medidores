@@ -1991,7 +1991,7 @@ with tab_principal:
             'SELECT fid, serie, domicilio, colonia, "fechaRegistro", '
             '"Predio_Viv", latitud, longitud, "Latitud", "Longitud", '
             'ST_Transform(geom, 4326) AS geom '
-            'FROM "Medidores"."levantamiento" '
+            'FROM "Medidores"."Levantamiento" '
             'WHERE geom IS NOT NULL'
         )
         try:
@@ -2001,7 +2001,7 @@ with tab_principal:
         except Exception:
             pass
         try:
-            return gpd.read_postgis('SELECT * FROM "Medidores"."levantamiento"', eng, geom_col="geom")
+            return gpd.read_postgis('SELECT * FROM "Medidores"."Levantamiento"', eng, geom_col="geom")
         except Exception:
             return None
 
