@@ -922,7 +922,7 @@ def get_poligonos_inst_mr_pg():
             "Medidores",
             area_km2,
             vertice
-        FROM "Medidores"."Poligono_inst_MR — colonias_mr60k"
+        FROM "Usuarios"."Poligono_inst_MR — colonias_mr60k"
         WHERE geom IS NOT NULL
     """
     query_sin_esquema = """
@@ -1972,13 +1972,13 @@ with tab_principal:
             return s_id
 
     @st.cache_data(ttl=300, show_spinner=False)
-    def _cargar_levantamientos_cache(_eng_id_dummy=None):
-        for var_name in ("gdf_levantamientos", "levantamientos_gdf", "df_levantamientos"):
+    def _cargar_levantamiento_cache(_eng_id_dummy=None):
+        for var_name in ("gdf_levantamiento", "levantamiento_gdf", "df_levantamiento"):
             obj_g = globals().get(var_name)
             if obj_g is not None and not getattr(obj_g, "empty", True):
                 return obj_g
         if isinstance(getattr(st, "session_state", None), dict):
-            for key_s in ("gdf_levantamientos", "levantamientos_gdf", "df_levantamientos"):
+            for key_s in ("gdf_levantamiento", "levantamiento_gdf", "df_levantamiento"):
                 obj_s = st.session_state.get(key_s)
                 if obj_s is not None and not getattr(obj_s, "empty", True):
                     return obj_s
@@ -1991,7 +1991,7 @@ with tab_principal:
             'SELECT fid, serie, domicilio, colonia, "fechaRegistro", '
             '"Predio_Viv", latitud, longitud, "Latitud", "Longitud", '
             'ST_Transform(geom, 4326) AS geom '
-            'FROM "Usuarios"."levantamientos" '
+            'FROM "Medidores"."levantamiento" '
             'WHERE geom IS NOT NULL'
         )
         try:
@@ -2001,7 +2001,7 @@ with tab_principal:
         except Exception:
             pass
         try:
-            return gpd.read_postgis('SELECT * FROM "Usuarios"."levantamientos"', eng, geom_col="geom")
+            return gpd.read_postgis('SELECT * FROM "Medidores"."levantamiento"', eng, geom_col="geom")
         except Exception:
             return None
 
@@ -2024,7 +2024,7 @@ with tab_principal:
         sql_lotes = (
             'SELECT id, "Sector_comercial", '
             'ST_SimplifyPreserveTopology(ST_Transform(geom, 4326), 0.000005) AS geom '
-            'FROM "Medidores"."Predios_MR60ZLINK" '
+            'FROM "Usuarios"."Predios_MR60ZLINK" '
             'WHERE geom IS NOT NULL'
         )
         try:
@@ -2034,7 +2034,7 @@ with tab_principal:
         except Exception:
             pass
         try:
-            return gpd.read_postgis('SELECT id, "Sector_comercial", geom FROM "Medidores"."Predios_MR60ZLINK" WHERE geom IS NOT NULL', eng, geom_col="geom")
+            return gpd.read_postgis('SELECT id, "Sector_comercial", geom FROM "Usuarios"."Predios_MR60ZLINK" WHERE geom IS NOT NULL', eng, geom_col="geom")
         except Exception:
             return None
 
@@ -2137,7 +2137,7 @@ with tab_principal:
             })
         return lista_pts
 
-    gdf_levantamientos_src = _cargar_levantamientos_cache()
+    gdf_levantamiento_src = _cargar_levantamiento_cache()
     gdf_predios_lotes_src = _cargar_predios_lotes_cache()
     df_diametros_padron = _cargar_diametros_padron_cache()
 
@@ -2449,7 +2449,7 @@ with tab_principal:
                         "badge": _formato_badge_conteo(cant_p),
                         "color": colores_pol_paleta[i_p % len(colores_pol_paleta)],
                         "puntos": pts_p,
-                        "levantamientos": lev_p,
+                        "levantamiento": lev_p,
                         "lotes_geojson": lotes_gj_p,
                     })
             else:
@@ -2472,7 +2472,7 @@ with tab_principal:
                     "badge": "",
                     "color": "#64748b",
                     "puntos": pts_fuera_pol,
-                    "levantamientos": [],
+                    "levantamiento": [],
                     "lotes_geojson": None,
                 })
 
@@ -2976,7 +2976,7 @@ with tab_principal:
                     const fgLevActivo = L.layerGroup();
                     const fgBusquedaPin = L.layerGroup().addTo(map);
 
-                    const indiceLevantamientos = [];
+                    const indiceLevantamiento = [];
                     const indiceInstalaciones = [];
 
                     let toastTimer = null;
@@ -3035,14 +3035,14 @@ with tab_principal:
                         const raw = document.getElementById('inpBuscarLev').value || '';
                         const q = normalizarBusqueda(raw);
                         if (!q) {{
-                            mostrarToast('Escribe un Predio_Viv o Serie para buscar en Levantamientos.', true);
+                            mostrarToast('Escribe un Predio_Viv o Serie para buscar en Levantamiento.', true);
                             return;
                         }}
-                        let match = indiceLevantamientos.find(function(x) {{
+                        let match = indiceLevantamiento.find(function(x) {{
                             return normalizarBusqueda(x.predio) === q || normalizarBusqueda(x.serie) === q;
                         }});
                         if (!match) {{
-                            match = indiceLevantamientos.find(function(x) {{
+                            match = indiceLevantamiento.find(function(x) {{
                                 return normalizarBusqueda(x.predio).includes(q) || normalizarBusqueda(x.serie).includes(q);
                             }});
                         }}
@@ -3299,7 +3299,7 @@ with tab_principal:
                                 return;
                             }}
 
-                            (p.levantamientos || []).forEach(function(lv) {{
+                            (p.levantamiento || []).forEach(function(lv) {{
                                 const predV = lv.predio || 'N/D';
                                 const serV = lv.serie || 'N/D';
                                 const domV = lv.domicilio || 'N/D';
@@ -3324,7 +3324,7 @@ with tab_principal:
                                 }}).bindPopup(popLev, {{ maxWidth: 290 }});
                                 cmLev.addTo(grpLev);
 
-                                indiceLevantamientos.push({{
+                                indiceLevantamiento.push({{
                                     lat: lv.lat,
                                     lon: lv.lon,
                                     predio: lv.predio || '',
@@ -3469,7 +3469,7 @@ with tab_principal:
                             "Porcentaje de Instalación": fgPorcInst,
                             "Polígonos de Colonias": fgColonias,
                             "Lotes (Predios_MR60ZLINK)": fgLotesActivo,
-                            "Levantamientos": fgLevActivo,
+                            "Levantamiento": fgLevActivo,
                             "Conteo por Polígono": fgBadges,
                             "Instalaciones Externo": fgExtActivo,
                             "Instalaciones MIAA": fgMiaaActivo,
@@ -3541,7 +3541,7 @@ with tab_principal:
     firma_metas_str = _hash_df_ligero(df_metas_filtrado)
     firma_mr_str = _hash_df_ligero(gdf_poligonos_mr)
     firma_col_str = _hash_df_ligero(gdf_colonias)
-    firma_lev_str = _hash_df_ligero(gdf_levantamientos_src)
+    firma_lev_str = _hash_df_ligero(gdf_levantamiento_src)
     firma_lotes_str = _hash_df_ligero(gdf_predios_lotes_src)
 
     theme_snapshot = {
@@ -3572,7 +3572,7 @@ with tab_principal:
         df_metas_filtrado,
         gdf_poligonos_mr,
         gdf_colonias,
-        gdf_levantamientos_src,
+        gdf_levantamiento_src,
         gdf_predios_lotes_src,
         theme_snapshot,
     )
