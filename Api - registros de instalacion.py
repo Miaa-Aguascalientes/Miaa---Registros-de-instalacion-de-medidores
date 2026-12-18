@@ -2125,7 +2125,7 @@ with tab_principal:
                 "ext": bool(es_ex),
                 "levantado": lev_ok,
                 "estado_lev": "Levantado" if lev_ok else "NO LEVANTADO",
-                "color": ("#f59e0b" if es_ex else color_miaa_hex) if lev_ok else "#ef4444",
+                "color": "#f59e0b" if es_ex else color_miaa_hex,
                 "nombre": no_v,
                 "predio": pv_r,
                 "dom": do_v,
@@ -2293,7 +2293,7 @@ with tab_principal:
                 columns=["Colonia_ATL", "Poligono_de_instalacion", "Usuarios_nueva_instalacion", "colonia_key"]
             )
 
-        color_miaa_hex = "#d400ff" if es_oscuro_flag else "#9333ea"
+        color_miaa_hex = "#38bdf8" if es_oscuro_flag else "#2563eb"
         out = {}
 
         for modo_p in ("Todos", "Miaa", "Externo"):
@@ -3976,7 +3976,6 @@ with tab_principal:
     else:
         _pintar_dashboard_unico(filtro_personal_prin)
 
-        
 # ------------------------------------------------------------------------------
 # SECCIÓN 8.5 PESTAÑA: MAPA POLÍGONOS
 # ------------------------------------------------------------------------------
